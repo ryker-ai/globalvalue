@@ -1,11 +1,15 @@
 """Standalone Desktop Launcher for GlobalValue (Windows / macOS / Linux).
 
-Starts the integrated FastAPI BFF + serves the compiled PWA bundle on a local
-loopback port (127.0.0.1) so desktop executables run with zero technical setup.
+Starts the integrated FastAPI BFF on 127.0.0.1:18080 (or next free port),
+mounts the compiled PWA bundle when available, and emits structured JSON logs
+to the user's local application log directory.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import json
+import logging
 import os
 from pathlib import Path
 import socket
@@ -17,7 +21,49 @@ import webbrowser
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-from services.bff.app.main import app
+from services.bff.app.main import APP_VERSION, app
+
+
+def _log_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.getenv("LOCALAPPDATA", Path.home())) / "GlobalValue" / "logs"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Logs" / "GlobalValue"
+    else:
+        base = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "globalvalue"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def _configure_launcher_logger() -> logging.Logger:
+    log = logging.getLogger("globalvalue.desktop_launcher")
+    if not log.handlers:
+        log.setLevel(logging.INFO)
+        fmt = logging.Formatter("%(message)s")
+        sh = logging.StreamHandler()
+        sh.setFormatter(fmt)
+        log.addHandler(sh)
+        try:
+            fh = logging.FileHandler(_log_dir() / "launcher.log", encoding="utf-8")
+            fh.setFormatter(fmt)
+            log.addHandler(fh)
+        except Exception:
+            pass
+    return log
+
+
+def _emit_json(log: logging.Logger, event: str, **fields: object) -> None:
+    log.info(
+        json.dumps(
+            {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "component": "desktop_launcher",
+                "version": APP_VERSION,
+                "event": event,
+                **fields,
+            }
+        )
+    )
 
 
 def _find_free_port(preferred: int = 18080) -> int:
@@ -41,12 +87,25 @@ def _locate_pwa_dir() -> Path | None:
 
 
 def main() -> None:
-    port = int(os.getenv("GLOBALVALUE_PORT", str(_find_free_port(18080))))
+    log = _configure_launcher_logger()
+    preferred_port = int(os.getenv("GLOBALVALUE_PORT", "18080"))
+    port = _find_free_port(preferred_port)
     pwa_dir = _locate_pwa_dir()
     if pwa_dir is not None:
         app.mount("/", StaticFiles(directory=str(pwa_dir), html=True), name="pwa")
 
-    if os.getenv("GLOBALVALUE_OPEN_BROWSER", "1") == "1":
+    open_browser = os.getenv("GLOBALVALUE_OPEN_BROWSER", "1") == "1"
+    _emit_json(
+        log,
+        "startup",
+        host="127.0.0.1",
+        port=port,
+        pwa_mounted=pwa_dir is not None,
+        open_browser=open_browser,
+        platform=sys.platform,
+    )
+
+    if open_browser:
         def _open() -> None:
             time.sleep(1.2)
             webbrowser.open(f"http://127.0.0.1:{port}")

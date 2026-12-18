@@ -1,6 +1,8 @@
 ; GlobalValue Windows Installer Script (Inno Setup 6)
+#ifndef MyAppVersion
+  #define MyAppVersion "2.0.1"
+#endif
 #define MyAppName "GlobalValue"
-#define MyAppVersion "2.0.0"
 #define MyAppPublisher "GlobalValue"
 #define MyAppURL "https://github.com/ryker-ai/globalvalue"
 #define MyAppExeName "globalvalue.exe"
@@ -9,6 +11,7 @@
 AppId={{8F7B2D3E-6B7B-4C9A-9D5E-1B2A3C4D5E6F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppName}
@@ -21,6 +24,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName} {#MyAppVersion}
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"

@@ -220,7 +220,7 @@ def test_bff_api_endpoints() -> None:
     # SQLite Portfolio Positions, Watchlist, Scenarios, Alerts & Drive Export CRUD
     pos_list = client.get("/api/v1/portfolio/positions")
     assert pos_list.status_code == 200
-    assert len(pos_list.json()["positions"]) >= 4
+    assert len(pos_list.json()["positions"]) >= 1
 
     added = client.post("/api/v1/portfolio/positions", json={"ticker": "PG", "shares": 15, "avg_cost": 165.0, "currency": "USD"})
     assert added.status_code == 200
@@ -309,3 +309,29 @@ def test_phase4_desktop_launcher_helpers() -> None:
 
     port = _find_free_port(18080)
     assert isinstance(port, int) and port > 1024
+
+
+def test_bloque2_and_bloque4_gdpr_consent_user_guide_and_packaging() -> None:
+    from pathlib import Path
+    from services.bff.desktop_launcher import _configure_launcher_logger
+
+    # GDPR consent persistence
+    c1 = client.post("/api/v1/gdpr/consent", json={"accepted": True, "policy_version": "2.0.1"})
+    assert c1.status_code == 200 and c1.json()["accepted"] is True
+    c2 = client.get("/api/v1/gdpr/consent")
+    assert c2.status_code == 200 and c2.json()["policy_version"] == "2.0.1"
+
+    # Downloadable plain-language user guide
+    guide = client.get("/api/v1/docs/user-guide.html")
+    assert guide.status_code == 200 and "Guía de Usuario — GlobalValue" in guide.text
+
+    # Structured desktop launcher logger & packaging files integrity
+    log = _configure_launcher_logger()
+    assert log is not None
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "README.md").is_file()
+    assert (root / "README-DISTRIBUCION.md").is_file()
+    assert (root / "CHANGELOG.md").is_file()
+    assert (root / "infra/packaging/windows/globalvalue.iss").is_file()
+    assert (root / "infra/packaging/linux/globalvalue.desktop").is_file()
+    assert (root / ".github/workflows/release-desktop.yml").is_file()

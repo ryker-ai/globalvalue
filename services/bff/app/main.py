@@ -41,7 +41,7 @@ from services.bff.app.sample_universe import (
 from services.bff.app.scoring import compute_buffett_score, evaluate_conditional_signal
 from services.cron.scheduler import CRON_SCHEDULE, ReactiveTriggerEngine
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 
 app = FastAPI(
     title="GlobalValue BFF API",
@@ -762,3 +762,42 @@ def trigger_cron_job(job_name: str) -> dict[str, Any]:
     if job_name not in valid_jobs:
         raise HTTPException(status_code=400, detail=f"Tarea programada desconocida: {job_name}")
     return {"job": job_name, "status": "completed", "executed_at": datetime.now(timezone.utc).isoformat()}
+
+
+class GdprConsentRequest(BaseModel):
+    accepted: bool
+    policy_version: str = "2.0.1"
+
+
+@app.get("/api/v1/gdpr/consent")
+def get_gdpr_consent() -> dict[str, Any]:
+    return db.get_gdpr_consent()
+
+
+@app.post("/api/v1/gdpr/consent")
+def set_gdpr_consent(req: GdprConsentRequest) -> dict[str, Any]:
+    return db.set_gdpr_consent(req.accepted, req.policy_version)
+
+
+@app.get("/api/v1/docs/user-guide.html", response_class=HTMLResponse)
+def download_user_guide() -> HTMLResponse:
+    """Plain-language downloadable/printable End-User Guide (Bloque 4.1)."""
+    html = f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Guía de Usuario — GlobalValue v{APP_VERSION}</title>
+    <style>body{{font-family:system-ui,sans-serif;max-width:780px;margin:28px auto;line-height:1.6;color:#0f172a;padding:0 16px}}h1,h2{{color:#0F4C5C}}.box{{background:#f1f5f9;padding:14px;border-radius:10px;margin:14px 0}}</style>
+    </head><body>
+    <h1>Guía de Usuario — GlobalValue (v{APP_VERSION})</h1>
+    <p><strong>GlobalValue</strong> te ayuda a analizar empresas de calidad, vivienda y riesgo global usando <em>rangos de probabilidad</em> (nunca promesas ni garantías).</p>
+    <div class="box"><strong>Regla principal:</strong> toda previsión muestra un escenario pesimista (P10), central (P50) y optimista (P90), junto con su precisión histórica en los últimos 24 meses.</div>
+    <h2>1. Cómo empezar en 2 minutos</h2>
+    <ol>
+      <li>Abre <strong>Inicio</strong> para ver tu cartera, favoritos y el termómetro de riesgo global.</li>
+      <li>Pulsa <strong>Ctrl + K</strong> (o el icono de lupa) para buscar cualquier empresa o zona de vivienda.</li>
+      <li>En <strong>Cartera</strong>, añade tus posiciones o impórtalas desde CSV y calcula un reparto equilibrado.</li>
+    </ol>
+    <h2>2. Privacidad y control total (RGPD)</h2>
+    <p>Tus datos se guardan primero en tu equipo. Desde <strong>Ajustes</strong> puedes exportar toda tu información, gestionar tu consentimiento o borrar tus datos de forma permanente.</p>
+    <h2>3. Accesibilidad y atajos</h2>
+    <p>Activa el modo oscuro automático, el alto contraste o aumenta el tamaño de texto hasta el 140% desde <strong>Ajustes</strong>. Pulsa <strong>Shift + ?</strong> para ver los atajos de teclado.</p>
+    <p style="font-size:12px;color:#64748b">Versión {APP_VERSION} · Escenario estadístico, no garantía. Imprime esta página (Ctrl+P) para guardarla como PDF.</p>
+    </body></html>"""
+    return HTMLResponse(html)

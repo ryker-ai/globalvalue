@@ -1,0 +1,32 @@
+# Changelog — GlobalValue
+
+Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
+
+## [2.0.1] - 2026-12-18
+### Corregido
+- **CI/CD**: corregida expresión inválida de `secrets` en `.github/workflows/ci-cd.yml` y añadido caché de dependencias `pip`.
+- **Escritorio integrado (Windows / macOS / Linux)**: añadido `DesktopBffManager` para arrancar automáticamente el sidecar `globalvalue-bff` en `127.0.0.1:18080` desde Flutter Desktop y configurado URL relativa same-origin en Web/PWA.
+- **Versionado dinámico en instaladores**: parametrizado `MyAppVersion` en Inno Setup (`globalvalue.iss`) y paquete `.deb` de Linux desde la etiqueta Git.
+- **Formularios**: añadida validación en lenguaje llano al diálogo de alta/edición de posiciones de cartera.
+
+### Añadido
+- **Logs estructurados en lanzador de escritorio** (`services/bff/desktop_launcher.py` → archivo local `launcher.log` en JSON).
+- **Consentimiento RGPD persistente**: `GET/POST /api/v1/gdpr/consent` en SQLite + control en Ajustes.
+- **Guía de usuario final descargable/imprimible**: `GET /api/v1/docs/user-guide.html` accesible desde la aplicación.
+- **Mecanismo de reporte de incidencias y versión visible (`v2.0.1`)** en Ajustes.
+- **Verificación estricta de artefactos** en `release-desktop.yml` (comprobación de `.exe`, `.dmg`, `.deb` y `sha256sum -c SHA256SUMS.txt` antes de publicar la Release).
+
+## [2.0.0] - 2026-12-18
+### Añadido
+- **Fase 2 (UX, PWA y BFF)**: compresión GZip, cabeceras de seguridad, rate limiting, logs JSON, `/metrics`, circuit breaker, errores llanos, manifest PWA oficial, splash instantáneo, `beforeinstallprompt`, `SkeletonCard`, `EmptyStateCard`, `OfflineModeBanner`, `NavigationRail` responsive.
+- **Fase 3 (Herramientas de valor)**: búsqueda global `Ctrl+K`, atajos `?`, favoritos, actividad reciente, onboarding de 2 pasos, exportación CSV/HTML/iCal, importación CSV con detección de duplicados, vistas guardadas, automatizaciones, notas, webhooks, alto contraste, escalado de texto, reducción de movimiento y borrado RGPD Art. 17.
+- **Fase 4 (Distribución multiplataforma)**: lanzador integrado, instalador Windows Inno Setup, `.dmg` macOS, `.deb` Linux, workflow `release-desktop.yml` y `README-DISTRIBUCION.md`.
+
+## [1.1.0] - 2026-12-18
+### Cambiado
+- Eliminado **RentCast** (reemplazado por FRED Case-Shiller + FHFA HPI + Zillow Research CSV sin tarjeta).
+- Conectados en vivo **Eulerpool** y **Alpha Vantage** con verificación HTTP 200.
+
+## [1.0.0] - 2026-12-18
+### Añadido
+- Monorepo inicial GlobalValue (Flutter 5 targets, FastAPI BFF, Chronos-3/conformal/backtest 24m, `skfolio`, Drift 20 tablas, Google Drive `drive.appdata` AES-256).

@@ -8,6 +8,9 @@ import 'package:shared_ui/shared_ui.dart';
 
 import 'data/bff_client.dart';
 import 'data/local/drift_schema.dart';
+import 'services/desktop_bff_manager.dart';
+
+const String kAppVersion = '2.0.1';
 
 final bffClientProvider = Provider<GlobalValueBffClient>((ref) => GlobalValueBffClient());
 final selectedTickerProvider = StateProvider<String>((ref) => 'V');
@@ -18,6 +21,7 @@ final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);
 final highContrastProvider = StateProvider<bool>((ref) => false);
 final textScaleProvider = StateProvider<double>((ref) => 1.0);
 final reducedMotionProvider = StateProvider<bool>((ref) => false);
+final gdprConsentProvider = StateProvider<bool>((ref) => true);
 
 class _GlobalSearchIntent extends Intent {
   const _GlobalSearchIntent();
@@ -27,7 +31,9 @@ class _ShortcutsHelpIntent extends Intent {
   const _ShortcutsHelpIntent();
 }
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await DesktopBffManager.instance.ensureStarted();
   runApp(const ProviderScope(child: GlobalValueApp()));
 }
 
@@ -914,6 +920,7 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
   }
 
   Future<void> _showAddPositionDialog() async {
+    final formKey = GlobalKey<FormState>();
     final tkCtrl = TextEditingController();
     final shCtrl = TextEditingController(text: '10');
     final costCtrl = TextEditingController(text: '150');
@@ -921,25 +928,41 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Añadir o actualizar posición'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: tkCtrl, decoration: const InputDecoration(labelText: 'Símbolo (ej. AAPL, MSFT)')),
-            TextField(controller: shCtrl, decoration: const InputDecoration(labelText: 'Número de acciones'), keyboardType: TextInputType.number),
-            TextField(controller: costCtrl, decoration: const InputDecoration(labelText: 'Precio medio de compra'), keyboardType: TextInputType.number),
-          ],
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: tkCtrl,
+                decoration: const InputDecoration(labelText: 'Símbolo (ej. AAPL, MSFT)'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Introduce un símbolo válido' : null,
+              ),
+              TextFormField(
+                controller: shCtrl,
+                decoration: const InputDecoration(labelText: 'Número de acciones'),
+                keyboardType: TextInputType.number,
+                validator: (v) => ((double.tryParse(v ?? '') ?? 0) <= 0) ? 'Debe ser mayor que 0' : null,
+              ),
+              TextFormField(
+                controller: costCtrl,
+                decoration: const InputDecoration(labelText: 'Precio medio de compra'),
+                keyboardType: TextInputType.number,
+                validator: (v) => ((double.tryParse(v ?? '') ?? 0) <= 0) ? 'Debe ser mayor que 0' : null,
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(
             onPressed: () async {
+              if (!(formKey.currentState?.validate() ?? false)) return;
               final tk = tkCtrl.text.trim().toUpperCase();
-              final sh = double.tryParse(shCtrl.text) ?? 0;
-              final cost = double.tryParse(costCtrl.text) ?? 0;
-              if (tk.isNotEmpty && sh > 0 && cost > 0) {
-                await ref.read(bffClientProvider).upsertPosition(ticker: tk, shares: sh, avgCost: cost);
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              }
+              final sh = double.parse(shCtrl.text.trim());
+              final cost = double.parse(costCtrl.text.trim());
+              await ref.read(bffClientProvider).upsertPosition(ticker: tk, shares: sh, avgCost: cost);
+              if (ctx.mounted) Navigator.pop(ctx, true);
             },
             child: const Text('Guardar'),
           ),
@@ -1198,9 +1221,50 @@ class _SettingsAndLegalScreen extends ConsumerWidget {
           ),
         ),
         const Divider(),
+        SwitchListTile(
+          title: const Text('Consentimiento RGPD (datos locales y copias)'),
+          subtitle: const Text('Registrado en tu dispositivo; revocable en cualquier momento'),
+          value: ref.watch(gdprConsentProvider),
+          onChanged: (v) => ref.read(gdprConsentProvider.notifier).state = v,
+        ),
+        ListTile(
+          leading: const Icon(Icons.menu_book_outlined),
+          title: const Text('Guía de usuario final (lenguaje llano)'),
+          subtitle: const Text('Disponible en /api/v1/docs/user-guide.html (imprimible como PDF)'),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Guía rápida de GlobalValue v$kAppVersion'),
+              content: const Text(
+                '1. Usa Inicio o Ctrl+K para buscar empresas o regiones.\n'
+                '2. Toda predicción muestra P10/P50/P90 y precisión histórica 24m (nunca promesas).\n'
+                '3. En Cartera puedes importar/exportar CSV y calcular repartos equilibrados.\n'
+                '4. En Ajustes controlas tema oscuro, alto contraste, texto y tus derechos RGPD.',
+              ),
+              actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
+            ),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Reportar incidencia'),
+          subtitle: const Text('github.com/ryker-ai/globalvalue/issues · Versión v$kAppVersion'),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Reportar una incidencia'),
+              content: const SelectableText(
+                'Abre un issue en:\nhttps://github.com/ryker-ai/globalvalue/issues\n\n'
+                'Incluye esta referencia:\nVersión: GlobalValue v$kAppVersion\n'
+                'Logs locales escritorio: launcher.log (formato JSON)',
+              ),
+              actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+            ),
+          ),
+        ),
         const ListTile(
           leading: Icon(Icons.gavel_outlined),
-          title: Text('Aviso legal y política de privacidad'),
+          title: Text('Aviso legal y política de privacidad · v$kAppVersion'),
           subtitle: Text('${ProbabilisticGuardrail.disclaimerEs} · Tus datos no se comparten con terceros.'),
         ),
         OutlinedButton(

@@ -95,6 +95,12 @@ class BffDatabase:
                     detail TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS gdpr_consent (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    accepted INTEGER NOT NULL DEFAULT 1,
+                    policy_version TEXT NOT NULL DEFAULT '2.0.1',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             cur = conn.execute("SELECT COUNT(*) AS c FROM portfolio_positions")
@@ -389,3 +395,29 @@ class BffDatabase:
             for t in tables:
                 conn.execute(f"DELETE FROM {t}")
         return {"erased": True, "tables_cleared": tables, "erased_at": datetime.now(timezone.utc).isoformat()}
+
+    def get_gdpr_consent(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM gdpr_consent WHERE id = 1").fetchone()
+            if row is None:
+                now = datetime.now(timezone.utc).isoformat()
+                conn.execute(
+                    "INSERT INTO gdpr_consent (id, accepted, policy_version, updated_at) VALUES (1, 1, '2.0.1', ?)",
+                    (now,),
+                )
+                return {"accepted": True, "policy_version": "2.0.1", "updated_at": now}
+            return {"accepted": bool(row["accepted"]), "policy_version": row["policy_version"], "updated_at": row["updated_at"]}
+
+    def set_gdpr_consent(self, accepted: bool, policy_version: str = "2.0.1") -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO gdpr_consent (id, accepted, policy_version, updated_at)
+                VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET accepted = excluded.accepted, policy_version = excluded.policy_version, updated_at = excluded.updated_at
+                """,
+                (1 if accepted else 0, policy_version, now),
+            )
+        self.log_activity("RGPD_CONSENTIMIENTO", f"accepted={accepted} v{policy_version}")
+        return {"accepted": accepted, "policy_version": policy_version, "updated_at": now}

@@ -3,22 +3,24 @@ import 'dart:convert';
 import 'package:core_domain/core_domain.dart';
 import 'package:dio/dio.dart';
 
+import '../services/desktop_bff_manager.dart';
+
 /// Complete BFF API client with local-first offline fallback so the app works 100% offline.
 class GlobalValueBffClient {
-  GlobalValueBffClient({String? baseUrl})
+  GlobalValueBffClient({String? baseUrl, this.onOfflineChanged})
       : _dio = Dio(
           BaseOptions(
-            baseUrl: baseUrl ??
-                const String.fromEnvironment(
-                  'GLOBALVALUE_BFF_URL',
-                  defaultValue: 'http://localhost:8080',
-                ),
+            baseUrl: baseUrl ?? DesktopBffManager.instance.defaultBaseUrl,
             connectTimeout: const Duration(seconds: 4),
             receiveTimeout: const Duration(seconds: 8),
           ),
         );
 
   final Dio _dio;
+  final void Function(bool offline)? onOfflineChanged;
+
+  void _markOnline() => onOfflineChanged?.call(false);
+  void _markOffline() => onOfflineChanged?.call(true);
 
   Future<List<Map<String, dynamic>>> fetchScreener({
     String preset = 'all',
