@@ -185,7 +185,7 @@ def test_reactive_triggers_and_simhash() -> None:
 def test_bff_api_endpoints() -> None:
     assert client.get("/health").status_code == 200
     assert client.get("/version").json()["prediction_primary_model"] == "chronos-3"
-    assert len(client.get("/api/v1/sources").json()["sources"]) >= 14
+    assert len(client.get("/api/v1/sources").json()["sources"]) >= 13
 
     scr = client.get("/api/v1/screener?preset=dividend_growers")
     assert scr.status_code == 200

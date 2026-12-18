@@ -57,25 +57,66 @@ portfolio_optimizer = PortfolioOptimizer()
 trigger_engine = ReactiveTriggerEngine()
 
 
-def _resolve_stock_and_history(ticker: str, allow_live_yfinance: bool = True) -> tuple[dict[str, Any], list[float], str, bool]:
-    """Resolve stock fundamentals + price history: sample cache -> live yfinance failover."""
+def _resolve_stock_and_history(
+    ticker: str,
+    allow_live_yfinance: bool = True,
+    enrich_live_apis: bool = True,
+) -> tuple[dict[str, Any], list[float], str, bool]:
+    """Resolve stock fundamentals + price history with live Eulerpool & Alpha Vantage enrichment."""
     tk = ticker.upper().strip()
+    base_item: Optional[dict[str, Any]] = None
+    history: list[float] = []
+    sources: list[str] = []
+    is_delayed = True
+
     for item in SAMPLE_STOCKS:
         if item["ticker"].upper() == tk:
+            base_item = dict(item)
             raw = generate_historical_series(item["price"] * 0.72, days=756, seed=item["seed"])
             scale = item["price"] / raw[-1]
             history = [round(p * scale, 2) for p in raw]
-            return item, history, "Eulerpool (caché local)", True
+            sources.append("Eulerpool (caché)")
+            break
 
-    if allow_live_yfinance:
+    if base_item is None and allow_live_yfinance:
         yf_data, freshness = registry.fetch_yfinance_equity(tk, period="3y")
         if yf_data and yf_data.get("prices"):
-            return yf_data, yf_data["prices"], freshness.source, freshness.is_delayed
+            base_item = dict(yf_data)
+            history = list(yf_data["prices"])
+            sources.append(freshness.source)
+            is_delayed = freshness.is_delayed
 
-    raise HTTPException(
-        status_code=404,
-        detail=f"Datos insuficientes o ticker '{tk}' no encontrado en las fuentes configuradas.",
-    )
+    if base_item is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Datos insuficientes o ticker '{tk}' no encontrado en las fuentes configuradas.",
+        )
+
+    if enrich_live_apis:
+        ep_profile, ep_fresh = registry.fetch_eulerpool_profile(tk)
+        if ep_profile:
+            base_item["name"] = ep_profile.get("name") or base_item["name"]
+            base_item["exchange"] = ep_profile.get("exchange") or base_item["exchange"]
+            base_item["country"] = ep_profile.get("country") or base_item["country"]
+            base_item["sector"] = ep_profile.get("sector") or base_item["sector"]
+            base_item["currency"] = ep_profile.get("currency") or base_item["currency"]
+            if ep_profile.get("isin"):
+                base_item["isin"] = ep_profile["isin"]
+            if ep_fresh.source not in sources:
+                sources.insert(0, ep_fresh.source)
+            is_delayed = False
+
+        av_quote, av_fresh = registry.fetch_alpha_vantage_quote(tk)
+        if av_quote and av_quote.get("price"):
+            live_price = float(av_quote["price"])
+            if history:
+                scale = live_price / history[-1]
+                history = [round(p * scale, 2) for p in history]
+            base_item["price"] = round(live_price, 2)
+            sources.append(av_fresh.source)
+            is_delayed = False
+
+    return base_item, history, " + ".join(sources), is_delayed
 
 
 def _impact_score(sentiment: float, relevance: float, age_hours: float) -> float:
@@ -317,13 +358,24 @@ def predict_real_estate(req: RealEstatePredictionRequest) -> dict[str, Any]:
             source="Sin cobertura local verificada",
         ).to_dict()
 
+    macro = dict(region["macro"])
+    source_label = region["source"]
+    if region.get("country") == "US":
+        mort_vals, _ = registry.fetch_fred_series("MORTGAGE30US", limit=2)
+        if mort_vals:
+            macro["mortgage_30y"] = mort_vals[-1]
+            source_label = f"FRED (live) + {source_label}"
+        unemp_vals, _ = registry.fetch_fred_series("UNRATE", limit=2)
+        if unemp_vals:
+            macro["unemployment_rate"] = unemp_vals[-1]
+
     return re_forecaster.forecast_region(
         region_code=req.region_code,
         region_name=region["name"],
         monthly_prices=region["monthly_prices"],
         horizon_months=req.horizon_months,
-        macro_covariates=region["macro"],
-        source=region["source"],
+        macro_covariates=macro,
+        source=source_label,
     ).to_dict()
 
 
@@ -338,6 +390,13 @@ def horizon_risk() -> dict[str, Any]:
 @app.get("/api/v1/news")
 async def news_feed(ticker: Optional[str] = None) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
+    live_items, _ = registry.fetch_alpha_vantage_news(ticker=ticker, limit=5)
+    if live_items:
+        return {
+            "count": len(live_items),
+            "items": live_items,
+            "fetched_at": now.isoformat(),
+        }
     items = [
         {
             "title": "Resultados trimestrales sólidos en nube corporativa con expansión de margen",

@@ -248,7 +248,7 @@ REAL_ESTATE_REGIONS: dict[str, dict[str, Any]] = {
         "metro": "Austin-Round Rock",
         "zip": "78701",
         "name": "Austin, TX (ZIP 78701)",
-        "source": "FRED Case-Shiller + FHFA HPI + RentCast/Zillow ZHVI",
+        "source": "FRED Case-Shiller + FHFA HPI + Zillow Research CSV (ZHVI/ZORI)",
         "monthly_prices": [
             445000 + i * 2100 + ((-1) ** i) * 1400 for i in range(48)
         ],
@@ -266,7 +266,7 @@ REAL_ESTATE_REGIONS: dict[str, dict[str, Any]] = {
         "metro": "New York-Newark-Jersey City",
         "zip": "10001",
         "name": "New York, NY (ZIP 10001)",
-        "source": "FRED Case-Shiller + FHFA HPI + RentCast/Zillow ZHVI",
+        "source": "FRED Case-Shiller + FHFA HPI + Zillow Research CSV (ZHVI/ZORI)",
         "monthly_prices": [
             760000 + i * 2800 + ((-1) ** i) * 2200 for i in range(48)
         ],

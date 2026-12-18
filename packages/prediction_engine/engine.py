@@ -100,7 +100,7 @@ class RealEstateForecast:
     model_version: str = "chronos-3-macro-re-v1"
     calibration_coverage: Optional[float] = None
     disclaimer: str = DISCLAIMER_ES
-    source: str = "FRED+FHFA+RentCast"
+    source: str = "FRED+FHFA+ZillowCSV"
     generated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     reason: Optional[str] = None
 
@@ -414,7 +414,7 @@ class RealEstatePredictionEngine:
         drivers = [
             {"feature": "Hipoteca 30 años (FRED)", "value": macro.get("mortgage_30y", 6.4), "shap_contribution_pct": round(mortgage_impact * horizon_months * 100, 2)},
             {"feature": "Desempleo local/nacional", "value": macro.get("unemployment_rate", 4.1), "shap_contribution_pct": round(unemp_impact * horizon_months * 100, 2)},
-            {"feature": "Crecimiento rentas (ZORI/RentCast)", "value": macro.get("rent_growth_yoy", 3.1), "shap_contribution_pct": round(rent_impact * horizon_months * 100, 2)},
+            {"feature": "Crecimiento rentas (Zillow ZORI CSV)", "value": macro.get("rent_growth_yoy", 3.1), "shap_contribution_pct": round(rent_impact * horizon_months * 100, 2)},
             {"feature": "Oferta (HOUST + PERMIT)", "value": macro.get("housing_starts_yoy", 1.2), "shap_contribution_pct": round(supply_impact * horizon_months * 100, 2)},
         ]
         drivers.sort(key=lambda d: abs(d["shap_contribution_pct"]), reverse=True)

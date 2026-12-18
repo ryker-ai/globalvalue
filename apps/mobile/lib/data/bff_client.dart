@@ -165,11 +165,11 @@ class GlobalValueBffClient {
       'max_drawdown_scenario': -0.072,
       'shap_drivers': [
         {'feature': 'Hipoteca 30 años (FRED)', 'value': 6.35, 'shap_contribution_pct': -1.22},
-        {'feature': 'Crecimiento rentas (ZORI/RentCast)', 'value': 3.4, 'shap_contribution_pct': 1.08},
+        {'feature': 'Crecimiento rentas (Zillow ZORI CSV)', 'value': 3.4, 'shap_contribution_pct': 1.08},
         {'feature': 'Desempleo local', 'value': 3.5, 'shap_contribution_pct': 0.90},
       ],
       'disclaimer': ProbabilisticGuardrail.disclaimerEs,
-      'source': 'FRED + FHFA HPI + RentCast/Zillow (caché offline)',
+      'source': 'FRED + FHFA HPI + Zillow Research CSV (caché offline)',
     };
   }
 

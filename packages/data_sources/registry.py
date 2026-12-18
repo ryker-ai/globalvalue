@@ -1,4 +1,4 @@
-"""Live data source connectors & specifications (verified 2026 free tiers).
+"""Live data source connectors & specifications (100% free tiers, zero bank/card required).
 
 All API keys are read exclusively from server environment variables inside the BFF.
 Clients never receive or store upstream API keys.
@@ -44,7 +44,7 @@ DATA_SOURCE_SPECS: dict[str, SourceSpec] = {
         name="Alpha Vantage",
         category="equities_news",
         env_key="ALPHAVANTAGE_KEY",
-        free_limit="25 req/día",
+        free_limit="25 req/día (sin tarjeta)",
         coverage="Global quotes, 60+ indicators, news sentiment",
         base_url="https://www.alphavantage.co/query",
     ),
@@ -55,7 +55,7 @@ DATA_SOURCE_SPECS: dict[str, SourceSpec] = {
         env_key="FMP_KEY",
         free_limit="250 req/día",
         coverage="Global fundamentals, DCF, institutional",
-        base_url="https://financialmodelingprep.com/api/v3",
+        base_url="https://financialmodelingprep.com/stable",
     ),
     "yfinance": SourceSpec(
         id="yfinance",
@@ -71,7 +71,7 @@ DATA_SOURCE_SPECS: dict[str, SourceSpec] = {
         name="FRED",
         category="macro_real_estate",
         env_key="FRED_KEY",
-        free_limit="Ilimitado",
+        free_limit="Ilimitado (sin tarjeta)",
         coverage="Case-Shiller, FHFA, hipotecas 30y, desempleo",
         base_url="https://api.stlouisfed.org/fred/series/observations",
     ),
@@ -80,27 +80,19 @@ DATA_SOURCE_SPECS: dict[str, SourceSpec] = {
         name="FHFA HPI",
         category="real_estate",
         env_key=None,
-        free_limit="Gratis (CSV/JSON/XML)",
+        free_limit="Gratis sin API key (CSV/JSON/XML)",
         coverage="50 estados, 400+ áreas metro EE. UU.",
         base_url="https://www.fhfa.gov/hpi/download/monthly/hpi_master.csv",
-    ),
-    "rentcast": SourceSpec(
-        id="rentcast",
-        name="RentCast",
-        category="real_estate_zip",
-        env_key="RENTCAST_KEY",
-        free_limit="50 calls/mes",
-        coverage="EE. UU. 150M+ registros, AVM y rentas por ZIP",
-        base_url="https://api.rentcast.io/v1",
     ),
     "zillow_csv": SourceSpec(
         id="zillow_csv",
         name="Zillow Research CSV",
         category="real_estate_zip",
         env_key=None,
-        free_limit="CSV público",
-        coverage="ZHVI / ZORI por ZIP en EE. UU.",
+        free_limit="CSV público gratis (sin tarjeta)",
+        coverage="ZHVI / ZORI por ZIP y área metro en EE. UU.",
         default_delayed=True,
+        base_url="https://files.zillowstatic.com/research/public_csvs",
     ),
     "gdelt": SourceSpec(
         id="gdelt",
@@ -204,8 +196,8 @@ class DataSourceRegistry:
             )
         return result
 
-    async def fetch_eulerpool_fundamentals(self, ticker: str) -> tuple[Optional[dict[str, Any]], DataFreshness]:
-        """Primary equity fundamentals connector (Eulerpool, 100k calls/month)."""
+    def fetch_eulerpool_profile(self, ticker: str) -> tuple[Optional[dict[str, Any]], DataFreshness]:
+        """Primary equity profile connector (Eulerpool, 100k calls/month, no card)."""
         api_key = os.getenv("EULERPOOL_KEY")
         tk = ticker.upper()
         if not api_key:
@@ -224,11 +216,14 @@ class DataSourceRegistry:
 
         url = f"{DATA_SOURCE_SPECS['eulerpool'].base_url}/equity/profile/{tk}"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
-                resp.raise_for_status()
-                data = resp.json()
-            entry = self.cache.set(cache_key, data, source="Eulerpool", ttl_seconds=3600)
+            resp = httpx.get(
+                url,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=self.timeout_seconds,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            entry = self.cache.set(cache_key, data, source="Eulerpool (live)", ttl_seconds=3600)
             return entry.value, entry.freshness
         except Exception as exc:
             return None, DataFreshness(
@@ -240,43 +235,109 @@ class DataSourceRegistry:
                 status="error",
             )
 
-    async def fetch_fmp_profile(self, ticker: str) -> tuple[Optional[dict[str, Any]], DataFreshness]:
-        """Secondary fundamentals connector (Financial Modeling Prep)."""
-        api_key = os.getenv("FMP_KEY")
+    def fetch_alpha_vantage_quote(self, ticker: str) -> tuple[Optional[dict[str, Any]], DataFreshness]:
+        """Live equity quote via Alpha Vantage GLOBAL_QUOTE."""
+        api_key = os.getenv("ALPHAVANTAGE_KEY")
         tk = ticker.upper()
         if not api_key:
             return None, DataFreshness(
-                source="FMP",
+                source="Alpha Vantage",
                 fetched_at=datetime.now(timezone.utc),
                 ttl_seconds=300,
                 is_delayed=True,
-                delay_note="FMP_KEY no configurada",
                 status="insufficient_data",
             )
-        cache_key = f"fmp:{tk}"
+        cache_key = f"av_quote:{tk}"
         cached = self.cache.get(cache_key)
         if cached:
             return cached.value, cached.freshness
 
-        url = f"{DATA_SOURCE_SPECS['fmp'].base_url}/profile/{tk}"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(url, params={"apikey": api_key})
-                resp.raise_for_status()
-                payload = resp.json()
-                data = payload[0] if isinstance(payload, list) and payload else None
-            if not data:
+            resp = httpx.get(
+                DATA_SOURCE_SPECS["alpha_vantage"].base_url,
+                params={"function": "GLOBAL_QUOTE", "symbol": tk, "apikey": api_key},
+                timeout=self.timeout_seconds,
+            )
+            resp.raise_for_status()
+            quote = resp.json().get("Global Quote") or {}
+            if not quote.get("05. price"):
                 return None, DataFreshness(
-                    source="FMP",
+                    source="Alpha Vantage",
                     fetched_at=datetime.now(timezone.utc),
                     ttl_seconds=300,
                     status="insufficient_data",
                 )
-            entry = self.cache.set(cache_key, data, source="FMP", ttl_seconds=3600)
+            parsed = {
+                "price": float(quote["05. price"]),
+                "open": float(quote.get("02. open") or quote["05. price"]),
+                "high": float(quote.get("03. high") or quote["05. price"]),
+                "low": float(quote.get("04. low") or quote["05. price"]),
+                "volume": float(quote.get("06. volume") or 0),
+                "latest_trading_day": quote.get("07. latest trading day"),
+            }
+            entry = self.cache.set(cache_key, parsed, source="Alpha Vantage (live)", ttl_seconds=900)
             return entry.value, entry.freshness
         except Exception:
             return None, DataFreshness(
-                source="FMP",
+                source="Alpha Vantage",
+                fetched_at=datetime.now(timezone.utc),
+                ttl_seconds=300,
+                is_delayed=True,
+                status="error",
+            )
+
+    def fetch_alpha_vantage_news(self, ticker: Optional[str] = None, limit: int = 8) -> tuple[list[dict[str, Any]], DataFreshness]:
+        """Live news with sentiment scores via Alpha Vantage NEWS_SENTIMENT."""
+        api_key = os.getenv("ALPHAVANTAGE_KEY")
+        if not api_key:
+            return [], DataFreshness(
+                source="Alpha Vantage News",
+                fetched_at=datetime.now(timezone.utc),
+                ttl_seconds=300,
+                status="insufficient_data",
+            )
+        cache_key = f"av_news:{(ticker or 'GLOBAL').upper()}:{limit}"
+        cached = self.cache.get(cache_key)
+        if cached:
+            return cached.value, cached.freshness
+
+        params: dict[str, str] = {"function": "NEWS_SENTIMENT", "limit": str(limit), "apikey": api_key}
+        if ticker:
+            params["tickers"] = ticker.upper()
+        try:
+            resp = httpx.get(DATA_SOURCE_SPECS["alpha_vantage"].base_url, params=params, timeout=self.timeout_seconds)
+            resp.raise_for_status()
+            feed = resp.json().get("feed") or []
+            seen: set[str] = set()
+            parsed: list[dict[str, Any]] = []
+            for item in feed[:limit]:
+                title = str(item.get("title", "")).strip()
+                if not title:
+                    continue
+                sh = compute_simhash(title)
+                if sh in seen:
+                    continue
+                seen.add(sh)
+                sent = float(item.get("overall_sentiment_score") or 0.0)
+                parsed.append(
+                    {
+                        "title": title,
+                        "url": item.get("url", ""),
+                        "ticker": (ticker or "GLOBAL").upper(),
+                        "source": f"Alpha Vantage ({item.get('source', 'news')})",
+                        "sentiment": round(sent, 3),
+                        "relevance": 0.85,
+                        "age_hours": 6.0,
+                        "impact_score": round(sent * 0.85 * (0.5 ** (6.0 / 72.0)), 4),
+                        "topics": [t.get("topic", "") for t in (item.get("topics") or [])[:3]],
+                        "published_at": item.get("time_published", datetime.now(timezone.utc).isoformat()),
+                    }
+                )
+            entry = self.cache.set(cache_key, parsed, source="Alpha Vantage News (live)", ttl_seconds=1800)
+            return entry.value, entry.freshness
+        except Exception:
+            return [], DataFreshness(
+                source="Alpha Vantage News",
                 fetched_at=datetime.now(timezone.utc),
                 ttl_seconds=300,
                 is_delayed=True,
@@ -372,7 +433,7 @@ class DataSourceRegistry:
                 status="insufficient_data",
             )
 
-    async def fetch_fred_series(self, series_id: str, limit: int = 48) -> tuple[list[float], DataFreshness]:
+    def fetch_fred_series(self, series_id: str, limit: int = 48) -> tuple[list[float], DataFreshness]:
         """Fetch macro or Case-Shiller housing series from FRED (requires FRED_KEY)."""
         api_key = os.getenv("FRED_KEY")
         if not api_key:
@@ -389,60 +450,25 @@ class DataSourceRegistry:
             return cached.value, cached.freshness
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(
-                    DATA_SOURCE_SPECS["fred"].base_url,
-                    params={
-                        "series_id": series_id,
-                        "api_key": api_key,
-                        "file_type": "json",
-                        "sort_order": "desc",
-                        "limit": str(limit),
-                    },
-                )
-                resp.raise_for_status()
-                obs = resp.json().get("observations", [])
+            resp = httpx.get(
+                DATA_SOURCE_SPECS["fred"].base_url,
+                params={
+                    "series_id": series_id,
+                    "api_key": api_key,
+                    "file_type": "json",
+                    "sort_order": "desc",
+                    "limit": str(limit),
+                },
+                timeout=self.timeout_seconds,
+            )
+            resp.raise_for_status()
+            obs = resp.json().get("observations", [])
             vals = [float(o["value"]) for o in reversed(obs) if o.get("value") not in (None, ".")]
             entry = self.cache.set(cache_key, vals, source=f"FRED ({series_id})", ttl_seconds=86400)
             return entry.value, entry.freshness
         except Exception:
             return [], DataFreshness(
                 source=f"FRED ({series_id})",
-                fetched_at=datetime.now(timezone.utc),
-                ttl_seconds=300,
-                status="error",
-            )
-
-    async def fetch_rentcast_zip_stats(self, zip_code: str) -> tuple[Optional[dict[str, Any]], DataFreshness]:
-        """Fetch US ZIP housing market stats from RentCast (50 calls/month free)."""
-        api_key = os.getenv("RENTCAST_KEY")
-        if not api_key:
-            return None, DataFreshness(
-                source="RentCast",
-                fetched_at=datetime.now(timezone.utc),
-                ttl_seconds=300,
-                delay_note="RENTCAST_KEY no configurada",
-                status="insufficient_data",
-            )
-        cache_key = f"rentcast:{zip_code}"
-        cached = self.cache.get(cache_key)
-        if cached:
-            return cached.value, cached.freshness
-
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(
-                    f"{DATA_SOURCE_SPECS['rentcast'].base_url}/markets",
-                    params={"zipCode": zip_code},
-                    headers={"X-Api-Key": api_key},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-            entry = self.cache.set(cache_key, data, source="RentCast", ttl_seconds=86400)
-            return entry.value, entry.freshness
-        except Exception:
-            return None, DataFreshness(
-                source="RentCast",
                 fetched_at=datetime.now(timezone.utc),
                 ttl_seconds=300,
                 status="error",
@@ -498,34 +524,6 @@ class DataSourceRegistry:
                 ttl_seconds=300,
                 is_delayed=True,
                 delay_note="Upstream temporalmente inaccesible; datos insuficientes en vivo",
-                status="insufficient_data",
-            )
-            return [], freshness
-
-    async def fetch_biquote_calendar(self, country: Optional[str] = None) -> tuple[list[dict[str, Any]], DataFreshness]:
-        """Fetch economic calendar events from biquote (free, no key) with fallback."""
-        cache_key = f"biquote_cal:{country or 'global'}"
-        cached = self.cache.get(cache_key)
-        if cached:
-            return cached.value, cached.freshness
-
-        url = f"{DATA_SOURCE_SPECS['biquote'].base_url}/economic-calendar"
-        params = {"country": country} if country else {}
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(url, params=params)
-                resp.raise_for_status()
-                data = resp.json()
-            events = data if isinstance(data, list) else data.get("events", [])
-            entry = self.cache.set(cache_key, events, source="biquote", ttl_seconds=21600)
-            return entry.value, entry.freshness
-        except Exception:
-            freshness = DataFreshness(
-                source="biquote",
-                fetched_at=datetime.now(timezone.utc),
-                ttl_seconds=300,
-                is_delayed=True,
-                delay_note="Sin respuesta en vivo de biquote; revisar conectividad",
                 status="insufficient_data",
             )
             return [], freshness

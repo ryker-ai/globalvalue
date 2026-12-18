@@ -36,7 +36,7 @@ docker build -f infra/docker/Dockerfile.bff -t gcr.io/PROJECT/globalvalue-bff .
 gcloud run deploy globalvalue-bff \
   --image gcr.io/PROJECT/globalvalue-bff \
   --region europe-west1 \
-  --set-env-vars EULERPOOL_KEY=...,ALPHAVANTAGE_KEY=...,FMP_KEY=...,FRED_KEY=...,RENTCAST_KEY=...,HF_API_TOKEN=...
+  --set-env-vars EULERPOOL_KEY=...,ALPHAVANTAGE_KEY=...,FMP_KEY=...,FRED_KEY=...,HF_API_TOKEN=...
 ```
 
 ## 5. Cron Jobs en Cloud Scheduler (Módulo H)

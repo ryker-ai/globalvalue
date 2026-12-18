@@ -10,7 +10,6 @@ services:
       ALPHAVANTAGE_KEY: ${ALPHAVANTAGE_KEY:-}
       FMP_KEY: ${FMP_KEY:-}
       FRED_KEY: ${FRED_KEY:-}
-      RENTCAST_KEY: ${RENTCAST_KEY:-}
       NEWSAPI_KEY: ${NEWSAPI_KEY:-}
       HF_API_TOKEN: ${HF_API_TOKEN:-}
     restart: unless-stopped
