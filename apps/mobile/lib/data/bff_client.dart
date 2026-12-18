@@ -458,6 +458,40 @@ class GlobalValueBffClient {
     return {'status': 'up_to_date', 'mandatory': false};
   }
 
+  Future<Map<String, dynamic>> askAiAssistant({
+    required String question,
+    String mode = 'auto',
+    String? viewedSymbol,
+    List<Map<String, String>> history = const [],
+  }) async {
+    try {
+      final resp = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/ai/chat',
+        data: {
+          'question': question,
+          'mode': mode,
+          'viewed_symbol': viewedSymbol,
+          'history': history,
+          'consent_accepted': true,
+        },
+      );
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return {
+      'mode': mode == 'auto' ? 'cartera' : mode,
+      'provider': 'GlobalValue Analyst (offline)',
+      'answer': 'Sin conexión con el BFF en este momento; revisa tu cartera local o reintenta al recuperar red.',
+      'follow_up_questions': ['Analiza mi cartera completa', 'Compara MSFT con VWCE.DE'],
+      'footer_disclaimer': 'Esta respuesta es informativa y no constituye asesoramiento financiero. El asistente puede cometer errores; verifica siempre los datos antes de tomar decisiones.',
+    };
+  }
+
+  Future<void> eraseAiConversations() async {
+    try {
+      await _dio.delete<Map<String, dynamic>>('/api/v1/ai/conversations');
+    } catch (_) {}
+  }
+
   List<Map<String, dynamic>> _offlineScreenerFallback(String preset, {String? query}) {
     final all = [
       {

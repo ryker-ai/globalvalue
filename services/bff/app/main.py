@@ -71,8 +71,10 @@ app.add_middleware(
 
 
 from services.bff.app.v30_routes import router as v30_router
+from services.bff.app.v31_routes import router as v31_router
 
 app.include_router(v30_router)
+app.include_router(v31_router)
 
 @app.exception_handler(HTTPException)
 async def plain_language_http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:

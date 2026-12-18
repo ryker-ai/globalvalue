@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [3.1.0] - 2026-12-18
+### Añadido
+- **IA Conversacional sin restricciones innecesarias (Regla 4)**: motor [ai_assistant.py](services/bff/app/ai_assistant.py) con 10 modos + detección automática, contexto en tiempo real de cartera y activo visualizado, proveedores OpenAI-compatible (DeepSeek/OpenAI/Groq/Mistral) + analista cuantitativo local, streaming SSE (`POST /api/v1/ai/chat/stream`), limpieza PII/secretos, compactación, RGPD (`GET/DELETE /api/v1/ai/conversations`) y modal accesible en Flutter (`Ctrl+I` / botón IA).
+- **Vía libre creativa e ideas adicionales (Reglas 6 y 7)**: simulador FIRE (`POST /api/v1/simulators/fire`), matriz de sensibilidad DCF 3×3 (`GET /api/v1/valuation/sensitivity/{symbol}`), conversor multi-divisa (`GET /api/v1/fx/convert`) y descubrimiento «activos parecidos» (`GET /api/v1/assets/{symbol}/similar`).
+- **Testeo reforzado (Regla 2 y 12)**: test de carga con **120 activos simultáneos** en tiempo real y batería completa de pruebas de IA conversacional en `tests/test_v31_ai_and_rules.py`.
+
 ## [3.0.0] - 2026-12-18
 ### Añadido
 - **Categorización global de activos (Bloque 2)**: 11 tipos de activo y 20+ países con filtros combinables GICS, estilo, factor, liquidez, temática y metadatos completos de ETFs (NAV, TER, AUM, réplica, distribución, domicilio, emisor) en `/api/v1/assets` y `/api/v1/assets/categories`.

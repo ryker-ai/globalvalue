@@ -10,7 +10,7 @@ import 'data/bff_client.dart';
 import 'data/local/drift_schema.dart';
 import 'services/desktop_bff_manager.dart';
 
-const String kAppVersion = '3.0.0';
+const String kAppVersion = '3.1.0';
 
 final bffClientProvider = Provider<GlobalValueBffClient>((ref) => GlobalValueBffClient());
 final selectedTickerProvider = StateProvider<String>((ref) => 'V');
@@ -29,6 +29,10 @@ class _GlobalSearchIntent extends Intent {
 
 class _ShortcutsHelpIntent extends Intent {
   const _ShortcutsHelpIntent();
+}
+
+class _AiAssistantIntent extends Intent {
+  const _AiAssistantIntent();
 }
 
 Future<void> main() async {
@@ -107,6 +111,15 @@ class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
     );
   }
 
+  void _openAiAssistant() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => _AiAssistantDialog(
+        viewedSymbol: ref.read(selectedTickerProvider),
+      ),
+    );
+  }
+
   void _openShortcutsHelp() {
     showDialog<void>(
       context: context,
@@ -117,6 +130,8 @@ class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Ctrl + K (o Cmd + K) — Búsqueda global instantánea'),
+            SizedBox(height: 6),
+            Text('Ctrl + I (o Cmd + I) — Asistente IA con contexto en vivo'),
             SizedBox(height: 6),
             Text('Shift + ? — Mostrar esta ayuda de atajos'),
             SizedBox(height: 6),
@@ -156,12 +171,18 @@ class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.keyK, control: true): _GlobalSearchIntent(),
         SingleActivator(LogicalKeyboardKey.keyK, meta: true): _GlobalSearchIntent(),
+        SingleActivator(LogicalKeyboardKey.keyI, control: true): _AiAssistantIntent(),
+        SingleActivator(LogicalKeyboardKey.keyI, meta: true): _AiAssistantIntent(),
         SingleActivator(LogicalKeyboardKey.slash, shift: true): _ShortcutsHelpIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
           _GlobalSearchIntent: CallbackAction<_GlobalSearchIntent>(onInvoke: (_) {
             _openGlobalSearch();
+            return null;
+          }),
+          _AiAssistantIntent: CallbackAction<_AiAssistantIntent>(onInvoke: (_) {
+            _openAiAssistant();
             return null;
           }),
           _ShortcutsHelpIntent: CallbackAction<_ShortcutsHelpIntent>(onInvoke: (_) {
@@ -185,6 +206,11 @@ class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
                 appBar: AppBar(
                   title: const Text('GlobalValue'),
                   actions: [
+                    IconButton(
+                      icon: const Icon(Icons.auto_awesome),
+                      tooltip: 'Asistente IA (Ctrl+I)',
+                      onPressed: _openAiAssistant,
+                    ),
                     IconButton(
                       icon: const Icon(Icons.search),
                       tooltip: 'Búsqueda global (Ctrl+K)',
@@ -1334,6 +1360,153 @@ class _SettingsAndLegalScreen extends ConsumerWidget {
           onPressed: onReplayOnboarding,
           child: const Text('Ver guía de bienvenida (2 pasos)'),
         ),
+      ],
+    );
+  }
+}
+
+
+class _AiAssistantDialog extends ConsumerStatefulWidget {
+  const _AiAssistantDialog({required this.viewedSymbol});
+  final String viewedSymbol;
+
+  @override
+  ConsumerState<_AiAssistantDialog> createState() => _AiAssistantDialogState();
+}
+
+class _AiAssistantDialogState extends ConsumerState<_AiAssistantDialog> {
+  final _ctrl = TextEditingController();
+  String _mode = 'auto';
+  bool _loading = false;
+  final List<Map<String, String>> _messages = [];
+  List<String> _followUps = [
+    'Analiza mi cartera completa y sus desviaciones',
+    '¿Está barata o cara la acción que estoy viendo?',
+    '¿Qué oportunidades hay en Quality con descuento?',
+  ];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(String q) async {
+    final text = q.trim();
+    if (text.isEmpty || _loading) return;
+    setState(() {
+      _messages.add({'role': 'user', 'content': text});
+      _loading = true;
+      _ctrl.clear();
+    });
+    final res = await ref.read(bffClientProvider).askAiAssistant(
+          question: text,
+          mode: _mode,
+          viewedSymbol: widget.viewedSymbol,
+          history: _messages,
+        );
+    if (!mounted) return;
+    setState(() {
+      _messages.add({'role': 'assistant', 'content': '${res['answer'] ?? ''}'});
+      final fups = (res['follow_up_questions'] as List<dynamic>? ?? []).map((e) => '$e').toList();
+      if (fups.isNotEmpty) _followUps = fups;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text('Asistente IA (${widget.viewedSymbol})'),
+          DropdownButton<String>(
+            value: _mode,
+            items: const [
+              DropdownMenuItem(value: 'auto', child: Text('Modo Auto')),
+              DropdownMenuItem(value: 'cartera', child: Text('Cartera')),
+              DropdownMenuItem(value: 'activo', child: Text('Activo')),
+              DropdownMenuItem(value: 'desviaciones', child: Text('Desviaciones')),
+              DropdownMenuItem(value: 'sugerencias', child: Text('Sugerencias')),
+              DropdownMenuItem(value: 'explicacion', child: Text('Explicación')),
+              DropdownMenuItem(value: 'libre', child: Text('Libre')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _mode = v);
+            },
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 520,
+        height: 400,
+        child: Column(
+          children: [
+            Expanded(
+              child: _messages.isEmpty
+                  ? Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final s in _followUps)
+                          ActionChip(label: Text(s), onPressed: () => _send(s)),
+                      ],
+                    )
+                  : ListView.builder(
+                      itemCount: _messages.length,
+                      itemBuilder: (ctx, i) {
+                        final m = _messages[i];
+                        final isUser = m['role'] == 'user';
+                        return Align(
+                          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                          child: Card(
+                            color: isUser ? Theme.of(context).colorScheme.primaryContainer : null,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: SelectableText(m['content'] ?? ''),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            if (_loading) const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Pregunta sobre tu cartera, cualquier acción o ETF...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onSubmitted: _send,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filled(onPressed: () => _send(_ctrl.text), icon: const Icon(Icons.send)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Esta respuesta es informativa y no constituye asesoramiento financiero. El asistente puede cometer errores; verifica siempre los datos antes de tomar decisiones.',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () async {
+            await ref.read(bffClientProvider).eraseAiConversations();
+            if (mounted) setState(() => _messages.clear());
+          },
+          child: const Text('Borrar historial (RGPD)'),
+        ),
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
       ],
     );
   }
