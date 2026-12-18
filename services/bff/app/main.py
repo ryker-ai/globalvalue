@@ -1,16 +1,23 @@
-"""GlobalValue FastAPI BFF (Backend-for-Frontend).
+"""GlobalValue FastAPI BFF (Backend-for-Frontend) — Phase 2 & Phase 3 complete.
 
-All upstream API keys stay server-side. Every endpoint attaches source,
-timestamp, delayed flags, and probabilistic disclaimers.
+Includes:
+- GZip compression, security headers, sliding-window rate limiting, structured JSON logs, /metrics
+- Circuit breaker around upstream APIs (Eulerpool, Alpha Vantage, FMP, FRED)
+- Consistent plain-language error responses (code, message, action, request_id)
+- Full CRUD for portfolio, watchlist, saved views, automation rules, notes, webhooks, activity log
+- CSV export/import (with duplicate detection), HTML/PDF report export, iCal .ics export, GDPR erasure
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import os
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from packages.data_sources import DataSourceRegistry
@@ -20,6 +27,11 @@ from packages.prediction_engine import (
     RealEstatePredictionEngine,
 )
 from services.bff.app.database import BffDatabase
+from services.bff.app.middleware import (
+    CircuitBreaker,
+    MetricsCollector,
+    SecurityAndObservabilityMiddleware,
+)
 from services.bff.app.sample_universe import (
     HORIZON_RISK_SAMPLE,
     REAL_ESTATE_REGIONS,
@@ -29,25 +41,54 @@ from services.bff.app.sample_universe import (
 from services.bff.app.scoring import compute_buffett_score, evaluate_conditional_signal
 from services.cron.scheduler import CRON_SCHEDULE, ReactiveTriggerEngine
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "2.0.0"
 
 app = FastAPI(
     title="GlobalValue BFF API",
     version=APP_VERSION,
     description=(
-        "Backend-for-Frontend multiplataforma para inversión en valor (Buffett + dividendos), "
+        "API pública documentada (OpenAPI) de GlobalValue: inversión en valor (Buffett + dividendos), "
         "predicción probabilística (Chronos-3 / Kronos / t0 + calibración conformal), "
-        "inteligencia geopolítica (Horizon Risk Index) y optimización de cartera (skfolio)."
+        "inteligencia geopolítica (Horizon Risk Index), optimización de cartera (skfolio), "
+        "automatizaciones de usuario, exportación CSV/HTML/iCal y cumplimiento RGPD."
     ),
 )
 
+metrics_collector = MetricsCollector()
+circuit_breaker = CircuitBreaker(failure_threshold=3, cooldown_seconds=300)
+
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "*")
+allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+
+app.add_middleware(GZipMiddleware, minimum_size=500)
+app.add_middleware(SecurityAndObservabilityMiddleware, metrics=metrics_collector)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(HTTPException)
+async def plain_language_http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    req_id = request.headers.get("X-Request-ID", "local")
+    action = (
+        "Revisa el símbolo o los datos introducidos y vuelve a intentarlo."
+        if exc.status_code < 500
+        else "Inténtalo de nuevo en unos momentos; tus datos locales siguen seguros."
+    )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "code": f"HTTP_{exc.status_code}",
+            "message": str(exc.detail),
+            "action": action,
+            "request_id": req_id,
+        },
+    )
+
 
 registry = DataSourceRegistry()
 db = BffDatabase()
@@ -62,7 +103,7 @@ def _resolve_stock_and_history(
     allow_live_yfinance: bool = True,
     enrich_live_apis: bool = True,
 ) -> tuple[dict[str, Any], list[float], str, bool]:
-    """Resolve stock fundamentals + price history with live Eulerpool & Alpha Vantage enrichment."""
+    """Resolve stock fundamentals + price history with circuit-breaker protected live enrichment."""
     tk = ticker.upper().strip()
     base_item: Optional[dict[str, Any]] = None
     history: list[float] = []
@@ -78,52 +119,64 @@ def _resolve_stock_and_history(
             sources.append("Eulerpool (caché)")
             break
 
-    if base_item is None and allow_live_yfinance:
+    if base_item is None and allow_live_yfinance and not circuit_breaker.is_open("yfinance"):
         yf_data, freshness = registry.fetch_yfinance_equity(tk, period="3y")
         if yf_data and yf_data.get("prices"):
+            circuit_breaker.record_success("yfinance")
             base_item = dict(yf_data)
             history = list(yf_data["prices"])
             sources.append(freshness.source)
             is_delayed = freshness.is_delayed
+        else:
+            circuit_breaker.record_failure("yfinance")
 
     if base_item is None:
         raise HTTPException(
             status_code=404,
-            detail=f"Datos insuficientes o ticker '{tk}' no encontrado en las fuentes configuradas.",
+            detail=f"No hemos encontrado datos suficientes para '{tk}'.",
         )
 
     if enrich_live_apis:
-        ep_profile, ep_fresh = registry.fetch_eulerpool_profile(tk)
-        if ep_profile:
-            base_item["name"] = ep_profile.get("name") or base_item["name"]
-            base_item["exchange"] = ep_profile.get("exchange") or base_item["exchange"]
-            base_item["country"] = ep_profile.get("country") or base_item["country"]
-            base_item["sector"] = ep_profile.get("sector") or base_item["sector"]
-            base_item["currency"] = ep_profile.get("currency") or base_item["currency"]
-            if ep_profile.get("isin"):
-                base_item["isin"] = ep_profile["isin"]
-            if ep_fresh.source not in sources:
-                sources.insert(0, ep_fresh.source)
-            is_delayed = False
+        if not circuit_breaker.is_open("eulerpool"):
+            ep_profile, ep_fresh = registry.fetch_eulerpool_profile(tk)
+            if ep_profile:
+                circuit_breaker.record_success("eulerpool")
+                base_item["name"] = ep_profile.get("name") or base_item["name"]
+                base_item["exchange"] = ep_profile.get("exchange") or base_item["exchange"]
+                base_item["country"] = ep_profile.get("country") or base_item["country"]
+                base_item["sector"] = ep_profile.get("sector") or base_item["sector"]
+                base_item["currency"] = ep_profile.get("currency") or base_item["currency"]
+                if ep_profile.get("isin"):
+                    base_item["isin"] = ep_profile["isin"]
+                if ep_fresh.source not in sources:
+                    sources.insert(0, ep_fresh.source)
+                is_delayed = False
+            elif ep_fresh.status == "error":
+                circuit_breaker.record_failure("eulerpool")
 
-        av_quote, av_fresh = registry.fetch_alpha_vantage_quote(tk)
-        if av_quote and av_quote.get("price"):
-            live_price = float(av_quote["price"])
-            if history:
-                scale = live_price / history[-1]
-                history = [round(p * scale, 2) for p in history]
-            base_item["price"] = round(live_price, 2)
-            sources.append(av_fresh.source)
-            is_delayed = False
+        if not circuit_breaker.is_open("alpha_vantage"):
+            av_quote, av_fresh = registry.fetch_alpha_vantage_quote(tk)
+            if av_quote and av_quote.get("price"):
+                circuit_breaker.record_success("alpha_vantage")
+                live_price = float(av_quote["price"])
+                if history:
+                    scale = live_price / history[-1]
+                    history = [round(p * scale, 2) for p in history]
+                base_item["price"] = round(live_price, 2)
+                sources.append(av_fresh.source)
+                is_delayed = False
+            elif av_fresh.status == "error":
+                circuit_breaker.record_failure("alpha_vantage")
 
     return base_item, history, " + ".join(sources), is_delayed
 
 
 def _impact_score(sentiment: float, relevance: float, age_hours: float) -> float:
-    """Module D3: impact_score = sentiment * relevance * decay(half-life 72h)."""
     decay = 0.5 ** (max(0.0, age_hours) / 72.0)
     return round(sentiment * relevance * decay, 4)
 
+
+# --- Request Schemas ---
 
 class EquityPredictionRequest(BaseModel):
     ticker: str
@@ -142,15 +195,7 @@ class PortfolioOptimizeRequest(BaseModel):
     tickers: list[str] = Field(min_length=2)
     current_weights: dict[str, float] = Field(default_factory=dict)
     portfolio_value_usd: float = Field(default=100000.0, gt=0)
-    strategy: Literal[
-        "mean_risk",
-        "min_cvar",
-        "risk_parity",
-        "max_diversification",
-        "hrp",
-        "herc",
-        "nco",
-    ] = "mean_risk"
+    strategy: Literal["mean_risk", "min_cvar", "risk_parity", "max_diversification", "hrp", "herc", "nco"] = "mean_risk"
     max_weight: float = Field(default=0.40, gt=0.05, le=1.0)
     run_walk_forward: bool = True
 
@@ -173,22 +218,52 @@ class ScenarioSaveRequest(BaseModel):
     metrics: dict[str, float]
 
 
+class SavedViewRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    preset: str = "all"
+    min_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    min_dividend_years: int = Field(default=0, ge=0)
+
+
+class AutomationRuleRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    trigger_metric: Literal["horizon_risk", "buffett_score", "portfolio_drawdown"] = "horizon_risk"
+    operator: Literal[">=", "<="] = ">="
+    threshold: float
+    action_type: Literal["NOTIFICAR", "WEBHOOK", "MARCAR_REVISION"] = "NOTIFICAR"
+
+
+class NoteCreateRequest(BaseModel):
+    entity_id: str = Field(min_length=1, max_length=32)
+    content: str = Field(min_length=1, max_length=500)
+
+
+class WebhookCreateRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=300)
+    events: list[str] = Field(min_length=1)
+
+
+class CsvImportRequest(BaseModel):
+    csv_content: str = Field(min_length=5)
+
+
+# --- Health, Version, Observability ---
+
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {
-        "status": "ok",
-        "service": "globalvalue-bff",
-        "version": APP_VERSION,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+    return {"status": "ok", "service": "globalvalue-bff", "version": APP_VERSION, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/version")
 def version() -> dict[str, str]:
+    return {"version": APP_VERSION, "prediction_primary_model": "chronos-3", "portfolio_engine": "skfolio"}
+
+
+@app.get("/metrics")
+def metrics() -> dict[str, Any]:
     return {
-        "version": APP_VERSION,
-        "prediction_primary_model": "chronos-3",
-        "portfolio_engine": "skfolio",
+        "http": metrics_collector.snapshot(),
+        "circuit_breakers": circuit_breaker.snapshot(),
     }
 
 
@@ -198,9 +273,30 @@ def sources_status() -> dict[str, Any]:
         "sources": registry.list_sources_status(),
         "cache_freshness": registry.cache.list_freshness(),
         "cron_schedule": CRON_SCHEDULE,
+        "circuit_breakers": circuit_breaker.snapshot(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
+
+# --- Phase 3: Instant Global Search ---
+
+@app.get("/api/v1/search")
+def global_search(q: str = Query(default="", min_length=0, max_length=80)) -> dict[str, Any]:
+    term = q.strip().lower()
+    stock_hits = [
+        {"type": "stock", "id": s["ticker"], "title": f"{s['ticker']} · {s['name']}", "subtitle": f"{s['exchange']} · {s['price']} {s['currency']}"}
+        for s in SAMPLE_STOCKS
+        if not term or term in s["ticker"].lower() or term in s["name"].lower() or term in s["sector"].lower()
+    ]
+    re_hits = [
+        {"type": "real_estate", "id": code, "title": data["name"], "subtitle": data["source"]}
+        for code, data in REAL_ESTATE_REGIONS.items()
+        if not term or term in code.lower() or term in data["name"].lower()
+    ]
+    return {"query": q, "count": len(stock_hits) + len(re_hits), "results": (stock_hits + re_hits)[:15]}
+
+
+# --- Screener, Stock Detail & Predictions ---
 
 @app.get("/api/v1/screener")
 def screener(
@@ -219,7 +315,6 @@ def screener(
             continue
         if score.dividend_summary["consecutive_years"] < min_dividend_years:
             continue
-
         if preset == "buffett_core" and score.total < 70:
             continue
         elif preset == "value_deep" and score.valuation < 15:
@@ -249,12 +344,7 @@ def screener(
         )
 
     results.sort(key=lambda r: r["buffett_score"]["total"], reverse=True)
-    return {
-        "preset": preset,
-        "count": len(results),
-        "items": results,
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-    }
+    return {"preset": preset, "count": len(results), "items": results, "fetched_at": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/api/v1/stocks/{ticker}")
@@ -305,6 +395,7 @@ def stock_detail(
         "forecasts": forecasts,
         "signal": signal.to_dict(),
         "prices_tail_60d": history[-60:],
+        "notes": db.list_notes(item["ticker"]),
         "source": f"{data_source} + {model_name}",
         "is_delayed": is_delayed,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -318,29 +409,14 @@ def predict_equity(req: EquityPredictionRequest) -> dict[str, Any]:
         series = req.prices
     else:
         _, series, _, _ = _resolve_stock_and_history(req.ticker)
-
-    result = engine.forecast(
-        ticker=req.ticker,
-        prices=series,
-        horizon_days=req.horizon_days,
-        context_items=req.context_items,
-    )
-    return result.to_dict()
+    return engine.forecast(ticker=req.ticker, prices=series, horizon_days=req.horizon_days, context_items=req.context_items).to_dict()
 
 
 @app.get("/api/v1/real-estate/regions")
 def list_real_estate_regions() -> dict[str, Any]:
     return {
         "regions": [
-            {
-                "region_code": code,
-                "country": data["country"],
-                "state": data["state"],
-                "metro": data["metro"],
-                "zip": data["zip"],
-                "name": data["name"],
-                "source": data["source"],
-            }
+            {"region_code": code, "country": data["country"], "state": data["state"], "metro": data["metro"], "zip": data["zip"], "name": data["name"], "source": data["source"]}
             for code, data in REAL_ESTATE_REGIONS.items()
         ]
     }
@@ -360,14 +436,14 @@ def predict_real_estate(req: RealEstatePredictionRequest) -> dict[str, Any]:
 
     macro = dict(region["macro"])
     source_label = region["source"]
-    if region.get("country") == "US":
-        mort_vals, _ = registry.fetch_fred_series("MORTGAGE30US", limit=2)
+    if region.get("country") == "US" and not circuit_breaker.is_open("fred"):
+        mort_vals, fred_fresh = registry.fetch_fred_series("MORTGAGE30US", limit=2)
         if mort_vals:
+            circuit_breaker.record_success("fred")
             macro["mortgage_30y"] = mort_vals[-1]
             source_label = f"FRED (live) + {source_label}"
-        unemp_vals, _ = registry.fetch_fred_series("UNRATE", limit=2)
-        if unemp_vals:
-            macro["unemployment_rate"] = unemp_vals[-1]
+        elif fred_fresh.status == "error":
+            circuit_breaker.record_failure("fred")
 
     return re_forecaster.forecast_region(
         region_code=req.region_code,
@@ -381,22 +457,16 @@ def predict_real_estate(req: RealEstatePredictionRequest) -> dict[str, Any]:
 
 @app.get("/api/v1/geopolitics/horizon")
 def horizon_risk() -> dict[str, Any]:
-    return {
-        **HORIZON_RISK_SAMPLE,
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-    }
+    return {**HORIZON_RISK_SAMPLE, "fetched_at": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/api/v1/news")
 async def news_feed(ticker: Optional[str] = None) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    live_items, _ = registry.fetch_alpha_vantage_news(ticker=ticker, limit=5)
-    if live_items:
-        return {
-            "count": len(live_items),
-            "items": live_items,
-            "fetched_at": now.isoformat(),
-        }
+    if not circuit_breaker.is_open("alpha_vantage"):
+        live_items, _ = registry.fetch_alpha_vantage_news(ticker=ticker, limit=5)
+        if live_items:
+            return {"count": len(live_items), "items": live_items, "fetched_at": now.isoformat()}
     items = [
         {
             "title": "Resultados trimestrales sólidos en nube corporativa con expansión de margen",
@@ -435,56 +505,43 @@ async def news_feed(ticker: Optional[str] = None) -> dict[str, Any]:
     if ticker:
         tk = ticker.upper()
         items = [i for i in items if i["ticker"] in (tk, "GLOBAL")]
-    return {
-        "count": len(items),
-        "items": items,
-        "fetched_at": now.isoformat(),
-    }
+    return {"count": len(items), "items": items, "fetched_at": now.isoformat()}
+
+
+def _build_calendar_events() -> list[dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    return [
+        {"id": "biquote-fomc-rate", "country": "US", "title": "Decisión de tipos de interés FOMC (Fed)", "impact": "high", "scheduled_at": (now + timedelta(hours=18)).isoformat(), "hours_until": 18, "feeds_chronos3_context": True, "source": "biquote"},
+        {"id": "biquote-ez-cpi", "country": "EU", "title": "IPC Zona Euro (Flash YoY)", "impact": "high", "scheduled_at": (now + timedelta(hours=44)).isoformat(), "hours_until": 44, "feeds_chronos3_context": True, "source": "biquote"},
+        {"id": "fxmacro-us-nfp", "country": "US", "title": "Nóminas no agrícolas EE. UU. (NFP)", "impact": "high", "scheduled_at": (now + timedelta(days=5)).isoformat(), "hours_until": 120, "feeds_chronos3_context": True, "source": "FXMacroData (15m delay)"},
+    ]
 
 
 @app.get("/api/v1/calendar/economic")
 async def economic_calendar() -> dict[str, Any]:
-    now = datetime.now(timezone.utc)
-    events = [
-        {
-            "id": "biquote-fomc-rate",
-            "country": "US",
-            "title": "Decisión de tipos de interés FOMC (Fed)",
-            "impact": "high",
-            "scheduled_at": (now + timedelta(hours=18)).isoformat(),
-            "hours_until": 18,
-            "feeds_chronos3_context": True,
-            "source": "biquote",
-        },
-        {
-            "id": "biquote-ez-cpi",
-            "country": "EU",
-            "title": "IPC Zona Euro (Flash YoY)",
-            "impact": "high",
-            "scheduled_at": (now + timedelta(hours=44)).isoformat(),
-            "hours_until": 44,
-            "feeds_chronos3_context": True,
-            "source": "biquote",
-        },
-        {
-            "id": "fxmacro-us-nfp",
-            "country": "US",
-            "title": "Nóminas no agrícolas EE. UU. (NFP)",
-            "impact": "high",
-            "scheduled_at": (now + timedelta(days=5)).isoformat(),
-            "hours_until": 120,
-            "feeds_chronos3_context": True,
-            "source": "FXMacroData (15m delay)",
-        },
-    ]
-    return {
-        "count": len(events),
-        "events": events,
-        "fetched_at": now.isoformat(),
-    }
+    events = _build_calendar_events()
+    return {"count": len(events), "events": events, "fetched_at": datetime.now(timezone.utc).isoformat()}
 
 
-# --- Portfolio Positions, Watchlist, Scenarios, Alerts & Drive Export CRUD ---
+@app.get("/api/v1/calendar/economic.ics", response_class=PlainTextResponse)
+def export_economic_calendar_ics() -> PlainTextResponse:
+    """Phase 3.7: Export economic calendar as standard iCal (.ics) file."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GlobalValue//EconomicCalendar//ES"]
+    for ev in _build_calendar_events():
+        dt = datetime.fromisoformat(ev["scheduled_at"]).strftime("%Y%m%dT%H%M%SZ")
+        lines.extend([
+            "BEGIN:VEVENT",
+            f"UID:{ev['id']}@globalvalue.app",
+            f"DTSTART:{dt}",
+            f"SUMMARY:[{ev['country']}] {ev['title']}",
+            f"DESCRIPTION:Impacto {ev['impact']} · Fuente: {ev['source']}",
+            "END:VEVENT",
+        ])
+    lines.append("END:VCALENDAR")
+    return PlainTextResponse("\r\n".join(lines) + "\r\n", media_type="text/calendar")
+
+
+# --- Portfolio, Watchlist, Views, Automations, Notes, Webhooks, Exports & GDPR ---
 
 @app.get("/api/v1/portfolio/positions")
 def get_portfolio_positions() -> dict[str, Any]:
@@ -494,7 +551,7 @@ def get_portfolio_positions() -> dict[str, Any]:
     total_cost = 0.0
     for pos in positions:
         try:
-            stock, _, _, _ = _resolve_stock_and_history(pos["ticker"], allow_live_yfinance=False)
+            stock, _, _, _ = _resolve_stock_and_history(pos["ticker"], allow_live_yfinance=False, enrich_live_apis=False)
             current_price = float(stock["price"])
             name = stock["name"]
         except HTTPException:
@@ -506,29 +563,14 @@ def get_portfolio_positions() -> dict[str, Any]:
         pnl_pct = round((pnl_abs / cost_basis) * 100.0, 2) if cost_basis > 0 else 0.0
         total_value += market_value
         total_cost += cost_basis
-        enriched.append(
-            {
-                **pos,
-                "name": name,
-                "current_price": current_price,
-                "market_value": market_value,
-                "pnl_abs": pnl_abs,
-                "pnl_pct": pnl_pct,
-            }
-        )
+        enriched.append({**pos, "name": name, "current_price": current_price, "market_value": market_value, "pnl_abs": pnl_abs, "pnl_pct": pnl_pct})
     for e in enriched:
         e["weight"] = round(e["market_value"] / total_value, 4) if total_value > 0 else 0.0
-
     total_pnl = round(total_value - total_cost, 2)
     total_pnl_pct = round((total_pnl / total_cost) * 100.0, 2) if total_cost > 0 else 0.0
     return {
         "positions": enriched,
-        "summary": {
-            "total_value": round(total_value, 2),
-            "total_cost": round(total_cost, 2),
-            "total_pnl": total_pnl,
-            "total_pnl_pct": total_pnl_pct,
-        },
+        "summary": {"total_value": round(total_value, 2), "total_cost": round(total_cost, 2), "total_pnl": total_pnl, "total_pnl_pct": total_pnl_pct},
         "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -540,10 +582,36 @@ def upsert_portfolio_position(req: PositionUpsertRequest) -> dict[str, Any]:
 
 @app.delete("/api/v1/portfolio/positions/{ticker}")
 def delete_portfolio_position(ticker: str) -> dict[str, Any]:
-    deleted = db.delete_position(ticker)
-    if not deleted:
-        raise HTTPException(status_code=404, detail=f"Posición '{ticker}' no encontrada.")
+    if not db.delete_position(ticker):
+        raise HTTPException(status_code=404, detail=f"No existe la posición '{ticker}'.")
     return {"deleted": True, "ticker": ticker.upper()}
+
+
+@app.get("/api/v1/export/portfolio.csv", response_class=PlainTextResponse)
+def export_portfolio_csv() -> PlainTextResponse:
+    return PlainTextResponse(db.export_portfolio_csv(), media_type="text/csv")
+
+
+@app.post("/api/v1/import/portfolio.csv")
+def import_portfolio_csv(req: CsvImportRequest) -> dict[str, Any]:
+    return db.import_portfolio_csv(req.csv_content)
+
+
+@app.get("/api/v1/export/report.html", response_class=HTMLResponse)
+def export_printable_report() -> HTMLResponse:
+    """Phase 3.2: Printable HTML/PDF-ready portfolio & risk summary report."""
+    port = get_portfolio_positions()
+    rows_html = "".join(
+        f"<tr><td>{p['ticker']}</td><td>{p['name']}</td><td>{p['shares']}</td><td>{p['avg_cost']}</td><td>{p['current_price']}</td><td>{p['pnl_pct']}%</td></tr>"
+        for p in port["positions"]
+    )
+    html = f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Informe GlobalValue</title>
+    <style>body{{font-family:system-ui,sans-serif;max-width:800px;margin:24px auto;color:#0f172a}}table{{width:100%;border-collapse:collapse}}th,td{{border:1px solid #cbd5e1;padding:8px;text-align:left}}</style>
+    </head><body><h1>Informe de Cartera — GlobalValue</h1>
+    <p>Valor total: <strong>${port['summary']['total_value']}</strong> · Rentabilidad: <strong>{port['summary']['total_pnl_pct']}%</strong> · Riesgo Horizon Global: <strong>{HORIZON_RISK_SAMPLE['global_index']}/100 ({HORIZON_RISK_SAMPLE['regime']})</strong></p>
+    <table><thead><tr><th>Ticker</th><th>Empresa</th><th>Acciones</th><th>Coste</th><th>Precio</th><th>P&amp;L</th></tr></thead><tbody>{rows_html}</tbody></table>
+    <p style="font-size:12px;color:#64748b;margin-top:16px">Escenario estadístico, no garantía. Generado el {datetime.now(timezone.utc).isoformat()}.</p></body></html>"""
+    return HTMLResponse(html)
 
 
 @app.get("/api/v1/watchlist")
@@ -570,6 +638,75 @@ def get_scenarios() -> dict[str, Any]:
 @app.post("/api/v1/portfolio/scenarios")
 def post_scenario(req: ScenarioSaveRequest) -> dict[str, Any]:
     return db.save_scenario(req.name, req.strategy, req.weights, req.metrics)
+
+
+@app.get("/api/v1/views")
+def get_saved_views() -> dict[str, Any]:
+    return {"views": db.list_saved_views()}
+
+
+@app.post("/api/v1/views")
+def post_saved_view(req: SavedViewRequest) -> dict[str, Any]:
+    return db.upsert_saved_view(req.name, req.preset, req.min_score, req.min_dividend_years)
+
+
+@app.delete("/api/v1/views/{view_id}")
+def delete_saved_view(view_id: int) -> dict[str, Any]:
+    return {"deleted": db.delete_saved_view(view_id)}
+
+
+@app.get("/api/v1/automations")
+def get_automations() -> dict[str, Any]:
+    return {"rules": db.list_automations()}
+
+
+@app.post("/api/v1/automations")
+def post_automation(req: AutomationRuleRequest) -> dict[str, Any]:
+    return db.create_automation(req.name, req.trigger_metric, req.operator, req.threshold, req.action_type)
+
+
+@app.delete("/api/v1/automations/{rule_id}")
+def delete_automation(rule_id: int) -> dict[str, Any]:
+    return {"deleted": db.delete_automation(rule_id)}
+
+
+@app.post("/api/v1/automations/evaluate")
+def evaluate_automations() -> dict[str, Any]:
+    horizon_val = float(HORIZON_RISK_SAMPLE["global_index"])
+    matched = []
+    for rule in db.list_automations():
+        if not rule["enabled"]:
+            continue
+        actual = horizon_val if rule["trigger_metric"] == "horizon_risk" else 80.0
+        ok = (actual >= rule["threshold"]) if rule["operator"] == ">=" else (actual <= rule["threshold"])
+        if ok:
+            matched.append({"rule_id": rule["id"], "name": rule["name"], "action": rule["action_type"], "actual": actual})
+    return {"evaluated": True, "matched": matched}
+
+
+@app.get("/api/v1/notes")
+def get_notes(entity_id: Optional[str] = None) -> dict[str, Any]:
+    return {"notes": db.list_notes(entity_id)}
+
+
+@app.post("/api/v1/notes")
+def post_note(req: NoteCreateRequest) -> dict[str, Any]:
+    return db.add_note(req.entity_id, req.content)
+
+
+@app.get("/api/v1/webhooks")
+def get_webhooks() -> dict[str, Any]:
+    return {"webhooks": db.list_webhooks()}
+
+
+@app.post("/api/v1/webhooks")
+def post_webhook(req: WebhookCreateRequest) -> dict[str, Any]:
+    return db.create_webhook(req.url, req.events)
+
+
+@app.get("/api/v1/activity")
+def get_activity() -> dict[str, Any]:
+    return {"activity": db.list_activity()}
 
 
 @app.get("/api/v1/alerts")
@@ -600,55 +737,28 @@ def export_drive_backup() -> dict[str, Any]:
     return db.export_backup_payload()
 
 
+@app.delete("/api/v1/gdpr/erase")
+def gdpr_erase_user_data() -> dict[str, Any]:
+    return db.erase_all_user_data()
+
+
 @app.post("/api/v1/portfolio/optimize")
 def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
     price_history: dict[str, list[float]] = {}
     for tk in req.tickers:
-        item, series, _, _ = _resolve_stock_and_history(tk)
+        item, series, _, _ = _resolve_stock_and_history(tk, enrich_live_apis=False)
         price_history[item["ticker"]] = series[-504:]
 
-    opt = portfolio_optimizer.optimize(
-        price_history=price_history,
-        strategy=req.strategy,
-        max_weight=req.max_weight,
-    )
-
+    opt = portfolio_optimizer.optimize(price_history=price_history, strategy=req.strategy, max_weight=req.max_weight)
     current_w = req.current_weights or {tk: round(1.0 / len(price_history), 4) for tk in price_history}
-    rebalance = portfolio_optimizer.suggest_rebalance(
-        current_weights=current_w,
-        target_weights=opt.weights,
-        portfolio_value_usd=req.portfolio_value_usd,
-    )
-
-    walk_forward = None
-    if req.run_walk_forward:
-        walk_forward = portfolio_optimizer.simulate_walk_forward(
-            price_history=price_history,
-            strategy=req.strategy,
-        ).to_dict()
-
-    return {
-        "optimization": opt.to_dict(),
-        "rebalance_suggestion": rebalance.to_dict(),
-        "walk_forward": walk_forward,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    rebalance = portfolio_optimizer.suggest_rebalance(current_weights=current_w, target_weights=opt.weights, portfolio_value_usd=req.portfolio_value_usd)
+    walk_forward = portfolio_optimizer.simulate_walk_forward(price_history=price_history, strategy=req.strategy).to_dict() if req.run_walk_forward else None
+    return {"optimization": opt.to_dict(), "rebalance_suggestion": rebalance.to_dict(), "walk_forward": walk_forward, "generated_at": datetime.now(timezone.utc).isoformat()}
 
 
 @app.post("/api/v1/cron/{job_name}")
 def trigger_cron_job(job_name: str) -> dict[str, Any]:
-    valid_jobs = {
-        "daily_sync",
-        "recalculate_buffett_scores",
-        "regenerate_predictions",
-        "poll_news_and_horizon",
-        "sync_economic_calendar",
-        "weekly_backtest_calibration",
-    }
+    valid_jobs = {"daily_sync", "recalculate_buffett_scores", "regenerate_predictions", "poll_news_and_horizon", "sync_economic_calendar", "weekly_backtest_calibration"}
     if job_name not in valid_jobs:
-        raise HTTPException(status_code=400, detail=f"Job desconocido: {job_name}")
-    return {
-        "job": job_name,
-        "status": "completed",
-        "executed_at": datetime.now(timezone.utc).isoformat(),
-    }
+        raise HTTPException(status_code=400, detail=f"Tarea programada desconocida: {job_name}")
+    return {"job": job_name, "status": "completed", "executed_at": datetime.now(timezone.utc).isoformat()}

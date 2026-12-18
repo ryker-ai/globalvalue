@@ -297,8 +297,11 @@ class HorizonRiskThermometer extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
               children: [
                 Text('Riesgo Geopolítico Global', style: Theme.of(context).textTheme.titleSmall),
                 Chip(
@@ -377,6 +380,109 @@ class SignalExplainabilityCard extends StatelessWidget {
                   style: theme.textTheme.labelSmall,
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Phase 2 & 3.8: Accessible skeleton placeholder replacing generic spinners.
+class SkeletonCard extends StatelessWidget {
+  const SkeletonCard({super.key, this.height = 96, this.label = 'Cargando contenido'});
+  final double height;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return Semantics(
+      label: label,
+      child: Card(
+        child: Container(
+          height: height,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              Container(height: 14, width: 160, decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(6))),
+              Container(height: 12, width: double.infinity, decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(6))),
+              Container(height: 12, width: 220, decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(6))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Phase 2: Explicit, non-intrusive offline indicator banner in plain language.
+class OfflineModeBanner extends StatelessWidget {
+  const OfflineModeBanner({super.key, required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.wifi_off, size: 18, color: scheme.onSecondaryContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Modo sin conexión: ves datos guardados en tu dispositivo. Se sincronizarán al recuperar red.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
+              ),
+            ),
+            TextButton(onPressed: onRetry, child: const Text('Reintentar')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Phase 2: Friendly empty/error state in plain language with actionable guidance.
+class EmptyStateCard extends StatelessWidget {
+  const EmptyStateCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 36, color: theme.colorScheme.primary),
+            const SizedBox(height: 10),
+            Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            Text(message, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
+            ],
           ],
         ),
       ),

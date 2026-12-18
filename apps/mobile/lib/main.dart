@@ -1,6 +1,7 @@
 import 'package:core_domain/core_domain.dart';
 import 'package:drive_sync/drive_sync.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_ui/shared_ui.dart';
@@ -13,6 +14,18 @@ final selectedTickerProvider = StateProvider<String>((ref) => 'V');
 final screenerPresetProvider = StateProvider<String>((ref) => 'all');
 final driveSyncStatusProvider = StateProvider<DriveSyncStatus>((ref) => DriveSyncStatus.synced);
 final localeProvider = StateProvider<Locale>((ref) => const Locale('es'));
+final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);
+final highContrastProvider = StateProvider<bool>((ref) => false);
+final textScaleProvider = StateProvider<double>((ref) => 1.0);
+final reducedMotionProvider = StateProvider<bool>((ref) => false);
+
+class _GlobalSearchIntent extends Intent {
+  const _GlobalSearchIntent();
+}
+
+class _ShortcutsHelpIntent extends Intent {
+  const _ShortcutsHelpIntent();
+}
 
 void main() {
   runApp(const ProviderScope(child: GlobalValueApp()));
@@ -24,26 +37,37 @@ class GlobalValueApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
+    final themeMode = ref.watch(themeModeProvider);
+    final highContrast = ref.watch(highContrastProvider);
+    final textScale = ref.watch(textScaleProvider);
+
+    final lightScheme = highContrast
+        ? const ColorScheme.highContrastLight(primary: Color(0xFF003845))
+        : ColorScheme.fromSeed(seedColor: const Color(0xFF0F4C5C), brightness: Brightness.light);
+    final darkScheme = highContrast
+        ? const ColorScheme.highContrastDark(primary: Color(0xFF7CE7FF))
+        : ColorScheme.fromSeed(seedColor: const Color(0xFF0F4C5C), brightness: Brightness.dark);
+
     return MaterialApp(
       title: 'GlobalValue',
       debugShowCheckedModeBanner: false,
       locale: locale,
+      themeMode: themeMode,
       supportedLocales: const [Locale('es'), Locale('en')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF0F4C5C),
-        brightness: Brightness.light,
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF0F4C5C),
-        brightness: Brightness.dark,
-      ),
+      theme: ThemeData(useMaterial3: true, colorScheme: lightScheme),
+      darkTheme: ThemeData(useMaterial3: true, colorScheme: darkScheme),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const GlobalValueShell(),
     );
   }
@@ -59,6 +83,46 @@ class GlobalValueShell extends ConsumerStatefulWidget {
 class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
   int _tabIndex = 0;
   bool _onboardingDone = true;
+
+  void _openGlobalSearch() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => _GlobalSearchDialog(
+        onPickStock: (tk) {
+          Navigator.pop(ctx);
+          ref.read(selectedTickerProvider.notifier).state = tk;
+          setState(() => _tabIndex = 2);
+        },
+        onPickRealEstate: () {
+          Navigator.pop(ctx);
+          setState(() => _tabIndex = 3);
+        },
+      ),
+    );
+  }
+
+  void _openShortcutsHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Atajos de teclado'),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Ctrl + K (o Cmd + K) — Búsqueda global instantánea'),
+            SizedBox(height: 6),
+            Text('Shift + ? — Mostrar esta ayuda de atajos'),
+            SizedBox(height: 6),
+            Text('Tab / Enter — Navegación completa por teclado (WCAG 2.1 AA)'),
+          ],
+        ),
+        actions: [
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido')),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,52 +141,188 @@ class _GlobalValueShellState extends ConsumerState<GlobalValueShell> {
         setState(() => _tabIndex = 2);
       }),
       const _StockAndPredictionScreen(),
-      const _RealEstateScreen(),
-      const _NewsAndGeopoliticsScreen(),
+      const _ExploreMacroScreen(),
       const _PortfolioScreen(),
       _SettingsAndLegalScreen(onReplayOnboarding: () => setState(() => _onboardingDone = false)),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('GlobalValue'),
-        actions: [
-          Tooltip(
-            message: 'Google Drive appDataFolder (AES-256) · ${syncStatus.name}',
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    syncStatus == DriveSyncStatus.synced ? Icons.cloud_done : Icons.cloud_sync,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(syncStatus.name, style: Theme.of(context).textTheme.labelSmall),
-                ],
-              ),
-            ),
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.keyK, control: true): _GlobalSearchIntent(),
+        SingleActivator(LogicalKeyboardKey.keyK, meta: true): _GlobalSearchIntent(),
+        SingleActivator(LogicalKeyboardKey.slash, shift: true): _ShortcutsHelpIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _GlobalSearchIntent: CallbackAction<_GlobalSearchIntent>(onInvoke: (_) {
+            _openGlobalSearch();
+            return null;
+          }),
+          _ShortcutsHelpIntent: CallbackAction<_ShortcutsHelpIntent>(onInvoke: (_) {
+            _openShortcutsHelp();
+            return null;
+          }),
+        },
+        child: Focus(
+          autofocus: true,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isDesktop = constraints.maxWidth >= 760;
+              final bodyContent = Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1100),
+                  child: screens[_tabIndex],
+                ),
+              );
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('GlobalValue'),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.search),
+                      tooltip: 'Búsqueda global (Ctrl+K)',
+                      onPressed: _openGlobalSearch,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.keyboard_outlined),
+                      tooltip: 'Atajos de teclado (?)',
+                      onPressed: _openShortcutsHelp,
+                    ),
+                    Semantics(
+                      label: 'Estado de copia de seguridad en Google Drive: ${syncStatus.name}',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          children: [
+                            Icon(
+                              syncStatus == DriveSyncStatus.synced ? Icons.cloud_done : Icons.cloud_sync,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(syncStatus.name, style: Theme.of(context).textTheme.labelSmall),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                body: isDesktop
+                    ? Row(
+                        children: [
+                          NavigationRail(
+                            selectedIndex: _tabIndex,
+                            onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                            labelType: NavigationRailLabelType.all,
+                            destinations: const [
+                              NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), label: Text('Inicio')),
+                              NavigationRailDestination(icon: Icon(Icons.filter_alt_outlined), label: Text('Screener')),
+                              NavigationRailDestination(icon: Icon(Icons.show_chart), label: Text('Análisis')),
+                              NavigationRailDestination(icon: Icon(Icons.public), label: Text('Macro')),
+                              NavigationRailDestination(icon: Icon(Icons.pie_chart_outline), label: Text('Cartera')),
+                              NavigationRailDestination(icon: Icon(Icons.settings_outlined), label: Text('Ajustes')),
+                            ],
+                          ),
+                          const VerticalDivider(width: 1),
+                          Expanded(child: bodyContent),
+                        ],
+                      )
+                    : bodyContent,
+                bottomNavigationBar: isDesktop
+                    ? null
+                    : NavigationBar(
+                        selectedIndex: _tabIndex,
+                        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                        destinations: const [
+                          NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Inicio'),
+                          NavigationDestination(icon: Icon(Icons.filter_alt_outlined), label: 'Screener'),
+                          NavigationDestination(icon: Icon(Icons.show_chart), label: 'Análisis'),
+                          NavigationDestination(icon: Icon(Icons.public), label: 'Macro'),
+                          NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: 'Cartera'),
+                          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Ajustes'),
+                        ],
+                      ),
+              );
+            },
           ),
-        ],
-      ),
-      body: screens[_tabIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.filter_alt_outlined), label: 'Screener'),
-          NavigationDestination(icon: Icon(Icons.show_chart), label: 'Predicción'),
-          NavigationDestination(icon: Icon(Icons.home_work_outlined), label: 'Vivienda'),
-          NavigationDestination(icon: Icon(Icons.public), label: 'Geopolítica'),
-          NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: 'Cartera'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Ajustes'),
-        ],
+        ),
       ),
     );
   }
 }
 
+class _GlobalSearchDialog extends ConsumerStatefulWidget {
+  const _GlobalSearchDialog({required this.onPickStock, required this.onPickRealEstate});
+  final ValueChanged<String> onPickStock;
+  final VoidCallback onPickRealEstate;
+
+  @override
+  ConsumerState<_GlobalSearchDialog> createState() => _GlobalSearchDialogState();
+}
+
+class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final client = ref.watch(bffClientProvider);
+    return AlertDialog(
+      title: const Text('Búsqueda rápida (Ctrl+K)'),
+      content: SizedBox(
+        width: 440,
+        height: 320,
+        child: Column(
+          children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Escribe un ticker, empresa o región...',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => _query = v),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: FutureBuilder<List<Map<String, dynamic>>>(
+                future: client.globalSearch(_query),
+                builder: (context, snap) {
+                  if (!snap.hasData) return const SkeletonCard(height: 80);
+                  final items = snap.data!;
+                  if (items.isEmpty) {
+                    return const EmptyStateCard(
+                      icon: Icons.search_off,
+                      title: 'Sin resultados',
+                      message: 'Prueba con otro símbolo como MSFT, V, ITX.MC o Austin.',
+                    );
+                  }
+                  return ListView.builder(
+                    itemCount: items.length,
+                    itemBuilder: (context, i) {
+                      final it = items[i];
+                      final isStock = it['type'] == 'stock';
+                      return ListTile(
+                        leading: Icon(isStock ? Icons.show_chart : Icons.home_work_outlined),
+                        title: Text('${it['title']}'),
+                        subtitle: Text('${it['subtitle']}'),
+                        onTap: () => isStock ? widget.onPickStock('${it['id']}') : widget.onPickRealEstate(),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+      ],
+    );
+  }
+}
+
+/// Phase 1.4 & 3.1: Maximum 2 interactive steps, plain language, explicit Skip option.
 class _OnboardingScreen extends StatefulWidget {
   const _OnboardingScreen({required this.onComplete});
   final VoidCallback onComplete;
@@ -137,10 +337,14 @@ class _OnboardingScreenState extends State<_OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final steps = [
-      ('1/4 · Probabilidad, no certeza', 'Cada estimación muestra P10, P50, P90, probabilidad direccional y cobertura histórica.'),
-      ('2/4 · Valor Buffett + Dividendos', 'Filtra empresas globales por valoración, calidad, moat y sostenibilidad de dividendos.'),
-      ('3/4 · Geopolítica y Vivienda', 'Monitoriza el índice Horizon (230 países), calendario biquote y escenarios inmobiliarios.'),
-      ('4/4 · Google Drive privado (AES-256)', 'Backup cifrado en drive.appdata sin consumir tu cuota de Drive.'),
+      (
+        'Paso 1 de 2 · Decisiones con claridad',
+        'GlobalValue analiza empresas de calidad, vivienda y riesgo global mostrando siempre rangos de probabilidad (nunca promesas) y el historial de acierto de cada señal.',
+      ),
+      (
+        'Paso 2 de 2 · Privado y disponible sin conexión',
+        'Tu cartera y notas se guardan primero en tu dispositivo. Puedes activar copias cifradas (AES-256) en tu Google Drive privado sin ocupar tu espacio.',
+      ),
     ];
     final current = steps[_step];
     return Scaffold(
@@ -154,29 +358,23 @@ class _OnboardingScreenState extends State<_OnboardingScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(current.$1, style: Theme.of(context).textTheme.titleLarge),
+                  Text(current.$1, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   Text(current.$2, textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      if (_step > 0)
-                        TextButton(
-                          onPressed: () => setState(() => _step--),
-                          child: const Text('Atrás'),
-                        )
-                      else
-                        const SizedBox.shrink(),
+                      TextButton(onPressed: widget.onComplete, child: const Text('Saltar')),
                       FilledButton(
                         onPressed: () {
-                          if (_step < steps.length - 1) {
-                            setState(() => _step++);
+                          if (_step == 0) {
+                            setState(() => _step = 1);
                           } else {
                             widget.onComplete();
                           }
                         },
-                        child: Text(_step < steps.length - 1 ? 'Siguiente' : 'Entrar a GlobalValue'),
+                        child: Text(_step == 0 ? 'Siguiente' : 'Empezar ahora'),
                       ),
                     ],
                   ),
@@ -203,16 +401,48 @@ class _HomeScreen extends ConsumerWidget {
         FutureBuilder<Map<String, dynamic>>(
           future: client.fetchPortfolioPositions(),
           builder: (context, snap) {
-            final summary = snap.data?['summary'] as Map<String, dynamic>?;
+            if (!snap.hasData) return const SkeletonCard(height: 84, label: 'Cargando resumen de cartera');
+            final summary = snap.data!['summary'] as Map<String, dynamic>?;
             final val = (summary?['total_value'] as num? ?? 99922.0).toDouble();
             final pnlPct = (summary?['total_pnl_pct'] as num? ?? 11.31).toDouble();
             return Card(
               child: ListTile(
                 title: const Text('Cartera GlobalValue (Local-First)'),
                 subtitle: Text(
-                  'Valor estimado: \$${val.toStringAsFixed(0)} · P&L: ${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}% · Escenario estadístico',
+                  'Valor estimado: \$${val.toStringAsFixed(0)} · Variación: ${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}% · Escenario estadístico',
                 ),
-                trailing: Chip(label: Text('${GlobalValueSchemaSql.requiredTables.length} tablas Drift')),
+                trailing: Chip(label: Text('${GlobalValueSchemaSql.requiredTables.length} tablas')),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<Map<String, dynamic>>>(
+          future: client.fetchWatchlist(),
+          builder: (context, snap) {
+            final favs = snap.data ?? [];
+            if (favs.isEmpty) return const SizedBox.shrink();
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Favoritos y acceso rápido', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final f in favs)
+                          ActionChip(
+                            avatar: const Icon(Icons.star, size: 16),
+                            label: Text('${f['ticker']}'),
+                            onPressed: () => onOpenTicker('${f['ticker']}'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             );
           },
@@ -221,11 +451,12 @@ class _HomeScreen extends ConsumerWidget {
         FutureBuilder<Map<String, dynamic>>(
           future: client.fetchHorizonRisk(),
           builder: (context, snap) {
-            final data = snap.data;
+            if (!snap.hasData) return const SkeletonCard(height: 110);
+            final data = snap.data!;
             return HorizonRiskThermometer(
-              score: (data?['global_index'] as num? ?? 44.2).toDouble(),
-              regime: (data?['regime'] as String? ?? 'tensión'),
-              source: (data?['source'] as String? ?? 'Horizon Risk Index'),
+              score: (data['global_index'] as num? ?? 44.2).toDouble(),
+              regime: (data['regime'] as String? ?? 'tensión'),
+              source: (data['source'] as String? ?? 'Horizon Risk Index'),
             );
           },
         ),
@@ -233,7 +464,7 @@ class _HomeScreen extends ConsumerWidget {
         FutureBuilder<Map<String, dynamic>>(
           future: client.fetchStockDetail('V'),
           builder: (context, snap) {
-            if (!snap.hasData) return const LinearProgressIndicator();
+            if (!snap.hasData) return const SkeletonCard(height: 120);
             final signal = ConditionalSignal.fromJson(snap.data!['signal'] as Map<String, dynamic>);
             return Column(
               children: [
@@ -243,10 +474,32 @@ class _HomeScreen extends ConsumerWidget {
                   child: TextButton.icon(
                     onPressed: () => onOpenTicker('V'),
                     icon: const Icon(Icons.open_in_new, size: 16),
-                    label: const Text('Ver detalle y banda P10–P90 de V'),
+                    label: const Text('Ver análisis probabilístico completo de V'),
                   ),
                 ),
               ],
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<Map<String, dynamic>>>(
+          future: client.fetchActivity(),
+          builder: (context, snap) {
+            final acts = snap.data ?? [];
+            if (acts.isEmpty) return const SizedBox.shrink();
+            return Card(
+              child: ExpansionTile(
+                title: const Text('Actividad reciente'),
+                children: [
+                  for (final a in acts.take(5))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.history, size: 18),
+                      title: Text('${a['action']}'),
+                      subtitle: Text('${a['detail']}'),
+                    ),
+                ],
+              ),
             );
           },
         ),
@@ -278,11 +531,11 @@ class _ScreenerScreenState extends ConsumerState<_ScreenerScreen> {
     final client = ref.watch(bffClientProvider);
     final presets = [
       ('all', 'Todos'),
-      ('buffett_core', 'Buffett Core'),
-      ('value_deep', 'Value Deep'),
-      ('quality_growth', 'Quality Growth'),
-      ('contrarian', 'Contrarian'),
-      ('dividend_growers', 'Dividend Growers (Chowder ≥12)'),
+      ('buffett_core', 'Calidad Buffett'),
+      ('value_deep', 'Precio atractivo'),
+      ('quality_growth', 'Crecimiento sólido'),
+      ('contrarian', 'Oportunidad'),
+      ('dividend_growers', 'Dividendos crecientes'),
     ];
 
     return Column(
@@ -292,11 +545,11 @@ class _ScreenerScreenState extends ConsumerState<_ScreenerScreen> {
           child: TextField(
             controller: _searchCtrl,
             decoration: InputDecoration(
-              hintText: 'Buscar ticker o empresa (ej. MSFT, ITX.MC, AAPL)...',
+              hintText: 'Busca por empresa o símbolo (ej. MSFT, ITX.MC, AAPL)...',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.arrow_forward),
-                tooltip: 'Analizar ticker en vivo',
+                tooltip: 'Analizar empresa',
                 onPressed: () {
                   final tk = _searchCtrl.text.trim().toUpperCase();
                   if (tk.isNotEmpty) widget.onSelectTicker(tk);
@@ -332,21 +585,25 @@ class _ScreenerScreenState extends ConsumerState<_ScreenerScreen> {
           child: FutureBuilder<List<Map<String, dynamic>>>(
             future: client.fetchScreener(preset: preset, query: _searchCtrl.text),
             builder: (context, snap) {
-              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              if (!snap.hasData) return const Padding(padding: EdgeInsets.all(12), child: SkeletonCard(height: 120));
               final items = snap.data!;
               if (items.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Sin coincidencias en caché local.'),
-                      const SizedBox(height: 8),
-                      if (_searchCtrl.text.trim().isNotEmpty)
-                        FilledButton(
-                          onPressed: () => widget.onSelectTicker(_searchCtrl.text.trim().toUpperCase()),
-                          child: Text('Consultar ${_searchCtrl.text.trim().toUpperCase()} en vivo (yfinance/Eulerpool)'),
-                        ),
-                    ],
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: EmptyStateCard(
+                    icon: Icons.filter_list_off,
+                    title: 'Sin coincidencias en este filtro',
+                    message: 'Puedes cambiar el filtro o consultar directamente cualquier símbolo global.',
+                    actionLabel: _searchCtrl.text.trim().isNotEmpty
+                        ? 'Analizar ${_searchCtrl.text.trim().toUpperCase()} en vivo'
+                        : 'Ver todas las empresas',
+                    onAction: () {
+                      if (_searchCtrl.text.trim().isNotEmpty) {
+                        widget.onSelectTicker(_searchCtrl.text.trim().toUpperCase());
+                      } else {
+                        ref.read(screenerPresetProvider.notifier).state = 'all';
+                      }
+                    },
                   ),
                 );
               }
@@ -358,9 +615,8 @@ class _ScreenerScreenState extends ConsumerState<_ScreenerScreen> {
                   return ListTile(
                     title: Text('${item['ticker']} · ${item['name']}'),
                     subtitle: Text(
-                      'Buffett ${score.total.toStringAsFixed(1)}/100 · '
-                      'Div ${score.dividendYears}a (${score.dividendYieldPct}%) · '
-                      'Chowder ${score.chowderNumber.toStringAsFixed(1)}',
+                      'Calidad ${score.total.toStringAsFixed(0)}/100 · '
+                      'Dividendo ${score.dividendYears} años (${score.dividendYieldPct}%)',
                     ),
                     trailing: Text('${item['price']} ${item['currency']}'),
                     onTap: () => widget.onSelectTicker(item['ticker'] as String),
@@ -393,13 +649,11 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
     return FutureBuilder<Map<String, dynamic>>(
       future: client.fetchStockDetail(ticker, modelName: _model),
       builder: (context, snap) {
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: SkeletonCard(height: 220));
         final data = snap.data!;
         final history = (data['prices_tail_60d'] as List<dynamic>).map((e) => (e as num).toDouble()).toList();
         final forecastsMap = data['forecasts'] as Map<String, dynamic>;
-        final forecast = ProbabilisticForecast.fromJson(
-          (forecastsMap[_horizon] ?? forecastsMap['60d']) as Map<String, dynamic>,
-        );
+        final forecast = ProbabilisticForecast.fromJson((forecastsMap[_horizon] ?? forecastsMap['60d']) as Map<String, dynamic>);
         final signal = ConditionalSignal.fromJson(data['signal'] as Map<String, dynamic>);
         final scoreJson = data['buffett_score'] as Map<String, dynamic>?;
         final score = scoreJson != null ? BuffettScore.fromJson(scoreJson) : null;
@@ -414,9 +668,9 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
               children: [
                 SegmentedButton<String>(
                   segments: const [
-                    ButtonSegment(value: '5d', label: Text('5d')),
-                    ButtonSegment(value: '20d', label: Text('20d')),
-                    ButtonSegment(value: '60d', label: Text('60d')),
+                    ButtonSegment(value: '5d', label: Text('5 días')),
+                    ButtonSegment(value: '20d', label: Text('20 días')),
+                    ButtonSegment(value: '60d', label: Text('60 días')),
                   ],
                   selected: {_horizon},
                   onSelectionChanged: (s) => setState(() => _horizon = s.first),
@@ -424,9 +678,9 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
                 DropdownButton<String>(
                   value: _model,
                   items: const [
-                    DropdownMenuItem(value: 'chronos-3-small', child: Text('Chronos-3 (Steering)')),
+                    DropdownMenuItem(value: 'chronos-3-small', child: Text('Chronos-3 (con contexto)')),
                     DropdownMenuItem(value: 'chronos-2', child: Text('Chronos-2')),
-                    DropdownMenuItem(value: 'kronos', child: Text('Kronos (Velas K)')),
+                    DropdownMenuItem(value: 'kronos', child: Text('Kronos')),
                     DropdownMenuItem(value: 't0-beta', child: Text('t0-beta')),
                   ],
                   onChanged: (v) {
@@ -441,12 +695,12 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
               const SizedBox(height: 12),
               Card(
                 child: ExpansionTile(
-                  title: Text('Buffett Score: ${score.total.toStringAsFixed(1)} / 100'),
-                  subtitle: Text('Moat: ${score.moatTags.join(', ')} · Div ${score.dividendYears}a'),
+                  title: Text('Puntuación de calidad: ${score.total.toStringAsFixed(1)} / 100'),
+                  subtitle: Text('Ventajas competitivas: ${score.moatTags.join(', ')}'),
                   children: [
                     ListTile(dense: true, title: const Text('Valoración'), trailing: Text('${score.valuation} / 30')),
-                    ListTile(dense: true, title: const Text('Calidad'), trailing: Text('${score.quality} / 30')),
-                    ListTile(dense: true, title: const Text('Moat económico'), trailing: Text('${score.moat} / 25')),
+                    ListTile(dense: true, title: const Text('Calidad financiera'), trailing: Text('${score.quality} / 30')),
+                    ListTile(dense: true, title: const Text('Ventaja competitiva (Moat)'), trailing: Text('${score.moat} / 25')),
                     ListTile(dense: true, title: const Text('Crecimiento'), trailing: Text('${score.growth} / 15')),
                   ],
                 ),
@@ -461,106 +715,30 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
   }
 }
 
-class _RealEstateScreen extends ConsumerStatefulWidget {
-  const _RealEstateScreen();
+/// Unified Macro tab combining Real Estate, Horizon Geopolitics, News & Economic Calendar.
+class _ExploreMacroScreen extends ConsumerStatefulWidget {
+  const _ExploreMacroScreen();
 
   @override
-  ConsumerState<_RealEstateScreen> createState() => _RealEstateScreenState();
+  ConsumerState<_ExploreMacroScreen> createState() => _ExploreMacroScreenState();
 }
 
-class _RealEstateScreenState extends ConsumerState<_RealEstateScreen> {
+class _ExploreMacroScreenState extends ConsumerState<_ExploreMacroScreen> {
   String _region = 'US-TX-AUSTIN-78701';
   int _horizonMonths = 12;
 
   @override
   Widget build(BuildContext context) {
     final client = ref.watch(bffClientProvider);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'US-TX-AUSTIN-78701', label: Text('Austin 78701')),
-                ButtonSegment(value: 'US-NY-NYC-10001', label: Text('NYC 10001')),
-                ButtonSegment(value: 'ES-MD-MADRID', label: Text('Madrid (ES)')),
-              ],
-              selected: {_region},
-              onSelectionChanged: (s) => setState(() => _region = s.first),
-            ),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 6, label: Text('6m')),
-                ButtonSegment(value: 12, label: Text('12m')),
-                ButtonSegment(value: 24, label: Text('24m')),
-              ],
-              selected: {_horizonMonths},
-              onSelectionChanged: (s) => setState(() => _horizonMonths = s.first),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        FutureBuilder<Map<String, dynamic>>(
-          future: client.fetchRealEstateForecast(_region, horizonMonths: _horizonMonths),
-          builder: (context, snap) {
-            if (!snap.hasData) return const LinearProgressIndicator();
-            final d = snap.data!;
-            if (d['status'] != 'ok') {
-              return Card(
-                child: ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: Text('${d['region_name']} · Datos insuficientes'),
-                  subtitle: Text('${d['reason']} (${d['disclaimer']})'),
-                ),
-              );
-            }
-            final drivers = (d['shap_drivers'] as List<dynamic>? ?? []);
-            return Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${d['region_name']} · Horizonte ${_horizonMonths}m', style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    Text('P10: \$${d['p10']} · P50: \$${d['p50']} · P90: \$${d['p90']}'),
-                    Text('Probabilidad alcista: ${((d['direction_prob'] as num) * 100).toStringAsFixed(1)}%'),
-                    const Divider(),
-                    const Text('Drivers macro (SHAP):', style: TextStyle(fontWeight: FontWeight.bold)),
-                    for (final drv in drivers)
-                      ListTile(
-                        dense: true,
-                        title: Text('${(drv as Map)['feature']}'),
-                        trailing: Text('${drv['shap_contribution_pct']}%'),
-                      ),
-                    Text('${d['disclaimer']} · Fuente: ${d['source']}', style: Theme.of(context).textTheme.labelSmall),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _NewsAndGeopoliticsScreen extends ConsumerWidget {
-  const _NewsAndGeopoliticsScreen();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final client = ref.watch(bffClientProvider);
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(
         children: [
           const TabBar(
+            isScrollable: true,
             tabs: [
-              Tab(text: 'Horizon'),
+              Tab(text: 'Vivienda'),
+              Tab(text: 'Riesgo Global'),
               Tab(text: 'Noticias'),
               Tab(text: 'Calendario'),
             ],
@@ -568,23 +746,84 @@ class _NewsAndGeopoliticsScreen extends ConsumerWidget {
           Expanded(
             child: TabBarView(
               children: [
+                ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(value: 'US-TX-AUSTIN-78701', label: Text('Austin 78701')),
+                            ButtonSegment(value: 'US-NY-NYC-10001', label: Text('NYC 10001')),
+                            ButtonSegment(value: 'ES-MD-MADRID', label: Text('Madrid (ES)')),
+                          ],
+                          selected: {_region},
+                          onSelectionChanged: (s) => setState(() => _region = s.first),
+                        ),
+                        SegmentedButton<int>(
+                          segments: const [
+                            ButtonSegment(value: 6, label: Text('6m')),
+                            ButtonSegment(value: 12, label: Text('12m')),
+                            ButtonSegment(value: 24, label: Text('24m')),
+                          ],
+                          selected: {_horizonMonths},
+                          onSelectionChanged: (s) => setState(() => _horizonMonths = s.first),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    FutureBuilder<Map<String, dynamic>>(
+                      future: client.fetchRealEstateForecast(_region, horizonMonths: _horizonMonths),
+                      builder: (context, snap) {
+                        if (!snap.hasData) return const SkeletonCard(height: 160);
+                        final d = snap.data!;
+                        if (d['status'] != 'ok') {
+                          return EmptyStateCard(
+                            icon: Icons.info_outline,
+                            title: '${d['region_name']} · Datos insuficientes',
+                            message: '${d['reason']} (${d['disclaimer']})',
+                          );
+                        }
+                        final drivers = (d['shap_drivers'] as List<dynamic>? ?? []);
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${d['region_name']} · Horizonte ${_horizonMonths} meses', style: Theme.of(context).textTheme.titleMedium),
+                                const SizedBox(height: 8),
+                                Text('P10: \$${d['p10']} · P50: \$${d['p50']} · P90: \$${d['p90']}'),
+                                Text('Probabilidad de subida: ${((d['direction_prob'] as num) * 100).toStringAsFixed(1)}%'),
+                                const Divider(),
+                                const Text('Factores principales:', style: TextStyle(fontWeight: FontWeight.bold)),
+                                for (final drv in drivers)
+                                  ListTile(dense: true, title: Text('${(drv as Map)['feature']}'), trailing: Text('${drv['shap_contribution_pct']}%')),
+                                Text('${d['disclaimer']} · Fuente: ${d['source']}', style: Theme.of(context).textTheme.labelSmall),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
                 FutureBuilder<Map<String, dynamic>>(
                   future: client.fetchHorizonRisk(),
                   builder: (context, snap) {
-                    final data = snap.data ?? {};
+                    if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: SkeletonCard(height: 140));
+                    final data = snap.data!;
                     final countries = (data['countries'] as List<dynamic>? ?? []);
                     return ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        HorizonRiskThermometer(
-                          score: (data['global_index'] as num? ?? 44.2).toDouble(),
-                          regime: (data['regime'] as String? ?? 'tensión'),
-                        ),
-                        const SizedBox(height: 8),
+                        HorizonRiskThermometer(score: (data['global_index'] as num).toDouble(), regime: '${data['regime']}'),
                         for (final c in countries)
                           ListTile(
                             title: Text('${(c as Map)['name']} (${c['code']})'),
-                            subtitle: Text('Régimen: ${c['regime']}'),
+                            subtitle: Text('Situación: ${c['regime']}'),
                             trailing: Text('${c['score']} / 100'),
                           ),
                       ],
@@ -594,7 +833,8 @@ class _NewsAndGeopoliticsScreen extends ConsumerWidget {
                 FutureBuilder<List<Map<String, dynamic>>>(
                   future: client.fetchNews(),
                   builder: (context, snap) {
-                    final items = snap.data ?? [];
+                    if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: SkeletonCard(height: 120));
+                    final items = snap.data!;
                     return ListView.builder(
                       padding: const EdgeInsets.all(12),
                       itemCount: items.length,
@@ -604,7 +844,7 @@ class _NewsAndGeopoliticsScreen extends ConsumerWidget {
                           child: ListTile(
                             title: Text('${n['title']}'),
                             subtitle: Text('${n['ticker']} · ${n['source']}'),
-                            trailing: Chip(label: Text('Imp: ${n['impact_score']}')),
+                            trailing: Chip(label: Text('Impacto ${n['impact_score']}')),
                           ),
                         );
                       },
@@ -614,7 +854,8 @@ class _NewsAndGeopoliticsScreen extends ConsumerWidget {
                 FutureBuilder<List<Map<String, dynamic>>>(
                   future: client.fetchEconomicCalendar(),
                   builder: (context, snap) {
-                    final events = snap.data ?? [];
+                    if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: SkeletonCard(height: 120));
+                    final events = snap.data!;
                     return ListView.builder(
                       padding: const EdgeInsets.all(12),
                       itemCount: events.length,
@@ -622,9 +863,9 @@ class _NewsAndGeopoliticsScreen extends ConsumerWidget {
                         final e = events[i];
                         return Card(
                           child: ListTile(
-                            leading: const Icon(Icons.timer_outlined),
+                            leading: const Icon(Icons.event_available),
                             title: Text('${e['title']}'),
-                            subtitle: Text('${e['country']} · ${e['source']} · Alimenta Chronos-3'),
+                            subtitle: Text('${e['country']} · ${e['source']} · Mejora la precisión de Chronos-3'),
                             trailing: Text('en ${e['hours_until']}h'),
                           ),
                         );
@@ -679,13 +920,13 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Añadir / Actualizar Posición'),
+        title: const Text('Añadir o actualizar posición'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: tkCtrl, decoration: const InputDecoration(labelText: 'Ticker (ej. AAPL, MSFT)')),
-            TextField(controller: shCtrl, decoration: const InputDecoration(labelText: 'Acciones'), keyboardType: TextInputType.number),
-            TextField(controller: costCtrl, decoration: const InputDecoration(labelText: 'Coste medio'), keyboardType: TextInputType.number),
+            TextField(controller: tkCtrl, decoration: const InputDecoration(labelText: 'Símbolo (ej. AAPL, MSFT)')),
+            TextField(controller: shCtrl, decoration: const InputDecoration(labelText: 'Número de acciones'), keyboardType: TextInputType.number),
+            TextField(controller: costCtrl, decoration: const InputDecoration(labelText: 'Precio medio de compra'), keyboardType: TextInputType.number),
           ],
         ),
         actions: [
@@ -714,7 +955,7 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
     return FutureBuilder<Map<String, dynamic>>(
       future: client.fetchPortfolioPositions(),
       builder: (context, snap) {
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: SkeletonCard(height: 180));
         final positions = (snap.data!['positions'] as List<dynamic>).cast<Map<String, dynamic>>();
         final summary = snap.data!['summary'] as Map<String, dynamic>;
         final totalVal = (summary['total_value'] as num).toDouble();
@@ -722,18 +963,50 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('Posiciones (${positions.length})', style: Theme.of(context).textTheme.titleMedium),
-                FilledButton.tonalIcon(
-                  onPressed: _showAddPositionDialog,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Añadir'),
+                Text('Mi cartera (${positions.length})', style: Theme.of(context).textTheme.titleMedium),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final csv = await client.exportPortfolioCsv();
+                        if (!context.mounted) return;
+                        showDialog<void>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Exportación CSV lista'),
+                            content: SelectableText(csv),
+                            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.download, size: 18),
+                      label: const Text('Exportar CSV'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _showAddPositionDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Añadir'),
+                    ),
+                  ],
                 ),
               ],
             ),
             const SizedBox(height: 8),
+            if (positions.isEmpty)
+              EmptyStateCard(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'Tu cartera está vacía',
+                message: 'Añade tu primera empresa para ver análisis de riesgo, señales y sugerencias de reparto.',
+                actionLabel: 'Añadir primera posición',
+                onAction: _showAddPositionDialog,
+              ),
             for (final pos in positions)
               Card(
                 child: ListTile(
@@ -741,6 +1014,7 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
                   subtitle: Text('${pos['shares']} acc @ ${pos['avg_cost']} · Peso ${((pos['weight'] as num) * 100).toStringAsFixed(1)}%'),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline),
+                    tooltip: 'Eliminar posición',
                     onPressed: () async {
                       await client.deletePosition(pos['ticker'] as String);
                       if (mounted) setState(() {});
@@ -749,22 +1023,20 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
                 ),
               ),
             const Divider(height: 24),
-            Text('Optimización skfolio & Rebalanceo', style: Theme.of(context).textTheme.titleMedium),
+            Text('Optimización de reparto (skfolio)', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     value: _strategy,
-                    decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true, labelText: 'Estrategia'),
+                    decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true, labelText: 'Método'),
                     items: const [
-                      DropdownMenuItem(value: 'mean_risk', child: Text('MeanRisk (Max Sharpe)')),
-                      DropdownMenuItem(value: 'min_cvar', child: Text('Min CVaR')),
-                      DropdownMenuItem(value: 'risk_parity', child: Text('Risk Parity')),
-                      DropdownMenuItem(value: 'max_diversification', child: Text('Max Diversification')),
-                      DropdownMenuItem(value: 'hrp', child: Text('HRP')),
-                      DropdownMenuItem(value: 'herc', child: Text('HERC')),
-                      DropdownMenuItem(value: 'nco', child: Text('NCO')),
+                      DropdownMenuItem(value: 'mean_risk', child: Text('Equilibrio Rentabilidad/Riesgo')),
+                      DropdownMenuItem(value: 'min_cvar', child: Text('Protección ante caídas (Min CVaR)')),
+                      DropdownMenuItem(value: 'risk_parity', child: Text('Riesgo equitativo (Risk Parity)')),
+                      DropdownMenuItem(value: 'hrp', child: Text('Diversificación jerárquica (HRP)')),
+                      DropdownMenuItem(value: 'nco', child: Text('Clusters anidados (NCO)')),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => _strategy = v);
@@ -774,7 +1046,7 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _optimizing ? null : () => _runOptimization(positions, totalVal),
-                  child: _optimizing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Optimizar'),
+                  child: _optimizing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Calcular'),
                 ),
               ],
             ),
@@ -786,12 +1058,12 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Pesos óptimos (${(_optResult!['optimization'] as Map)['strategy']})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text('Reparto sugerido (${(_optResult!['optimization'] as Map)['strategy']})', style: const TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 6),
                       for (final entry in ((_optResult!['optimization'] as Map)['weights'] as Map).entries)
                         Text('${entry.key}: ${((entry.value as num) * 100).toStringAsFixed(1)}%'),
                       const Divider(),
-                      Text('Rebalanceo sugerido (informativo, no es orden) · Coste est.: \$${(_optResult!['rebalance_suggestion'] as Map)['estimated_cost_usd']}'),
+                      Text('Sugerencia informativa (no ejecuta órdenes) · Coste estimado: \$${(_optResult!['rebalance_suggestion'] as Map)['estimated_cost_usd']}'),
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: () async {
@@ -804,12 +1076,12 @@ class _PortfolioScreenState extends ConsumerState<_PortfolioScreen> {
                           );
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Escenario guardado y listo para sincronizar en Drive AES-256.')),
+                              const SnackBar(content: Text('Escenario guardado en tu dispositivo y listo para Drive.')),
                             );
                           }
                         },
                         icon: const Icon(Icons.save_alt),
-                        label: const Text('Guardar escenario (Drive AES-256)'),
+                        label: const Text('Guardar escenario'),
                       ),
                     ],
                   ),
@@ -830,26 +1102,46 @@ class _SettingsAndLegalScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
+    final themeMode = ref.watch(themeModeProvider);
+    final highContrast = ref.watch(highContrastProvider);
+    final textScale = ref.watch(textScaleProvider);
+    final reducedMotion = ref.watch(reducedMotionProvider);
     final client = ref.watch(bffClientProvider);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Text('Accesibilidad y confort (WCAG 2.1 AA)', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(value: ThemeMode.system, label: Text('Automático')),
+            ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
+            ButtonSegment(value: ThemeMode.dark, label: Text('Oscuro')),
+          ],
+          selected: {themeMode},
+          onSelectionChanged: (s) => ref.read(themeModeProvider.notifier).state = s.first,
+        ),
+        SwitchListTile(
+          title: const Text('Modo alto contraste'),
+          subtitle: const Text('Mejora la legibilidad de textos, bordes y botones'),
+          value: highContrast,
+          onChanged: (v) => ref.read(highContrastProvider.notifier).state = v,
+        ),
+        SwitchListTile(
+          title: const Text('Reducir movimiento y animaciones'),
+          value: reducedMotion,
+          onChanged: (v) => ref.read(reducedMotionProvider.notifier).state = v,
+        ),
         ListTile(
-          leading: const Icon(Icons.cloud_done_outlined),
-          title: const Text('Backup Google Drive (drive.appdata)'),
-          subtitle: const Text('Scope exclusivo: $driveAppDataScope · Cifrado AES-256 · Sin impacto en cuota'),
-          trailing: TextButton(
-            onPressed: () async {
-              final raw = await client.exportBackupJson();
-              final cipher = DriveAes256Cipher(accountId: 'globalvalue-user');
-              final encrypted = cipher.encryptPayload(raw);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Backup AES-256 verificado (SHA-256: ${encrypted['sha256']!.substring(0, 12)}…)')),
-                );
-              }
-            },
-            child: const Text('Cifrar'),
+          title: Text('Tamaño de texto (${(textScale * 100).round()}%)'),
+          subtitle: Slider(
+            value: textScale,
+            min: 0.9,
+            max: 1.4,
+            divisions: 5,
+            label: '${(textScale * 100).round()}%',
+            onChanged: (v) => ref.read(textScaleProvider.notifier).state = v,
           ),
         ),
         SwitchListTile(
@@ -859,42 +1151,61 @@ class _SettingsAndLegalScreen extends ConsumerWidget {
           onChanged: (isEn) => ref.read(localeProvider.notifier).state = Locale(isEn ? 'en' : 'es'),
         ),
         const Divider(),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
-          child: Text('Estado de Fuentes de Datos (BFF)', style: TextStyle(fontWeight: FontWeight.bold)),
-        ),
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: client.fetchSourcesStatus(),
-          builder: (context, snap) {
-            final sources = snap.data ?? [];
-            return Column(
-              children: [
-                for (final s in sources.take(8))
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      (s['configured'] == true) ? Icons.check_circle : Icons.key_outlined,
-                      color: (s['configured'] == true) ? Colors.teal : Colors.orange,
-                    ),
-                    title: Text('${s['name']}'),
-                    subtitle: Text('${s['free_limit']}'),
-                    trailing: Text((s['configured'] == true) ? 'Activa' : '${s['env_var']}'),
-                  ),
-              ],
-            );
-          },
+        Text('Privacidad, copias de seguridad y RGPD', style: Theme.of(context).textTheme.titleMedium),
+        ListTile(
+          leading: const Icon(Icons.cloud_done_outlined),
+          title: const Text('Copia cifrada en Google Drive (drive.appdata)'),
+          subtitle: const Text('Cifrado AES-256 · No consume tu espacio de Drive'),
+          trailing: TextButton(
+            onPressed: () async {
+              final raw = await client.exportBackupJson();
+              final cipher = DriveAes256Cipher(accountId: 'globalvalue-user');
+              final encrypted = cipher.encryptPayload(raw);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Copia AES-256 verificada (SHA-256: ${encrypted['sha256']!.substring(0, 12)}…)')),
+                );
+              }
+            },
+            child: const Text('Exportar'),
+          ),
         ),
         ListTile(
-          leading: const Icon(Icons.gavel_outlined),
-          title: const Text('Aviso legal y metodología probabilística'),
-          subtitle: const Text(ProbabilisticGuardrail.disclaimerEs),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: OutlinedButton(
-            onPressed: onReplayOnboarding,
-            child: const Text('Ver Onboarding (4 pasos)'),
+          leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+          title: const Text('Borrar todos mis datos (RGPD Art. 17)'),
+          subtitle: const Text('Elimina cartera, favoritos, notas y reglas de automatización'),
+          trailing: TextButton(
+            onPressed: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('¿Borrar todos tus datos?'),
+                  content: const Text('Esta acción elimina permanentemente tu cartera y notas locales.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sí, borrar')),
+                  ],
+                ),
+              );
+              if (confirm == true) {
+                await client.eraseAllUserDataGdpr();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tus datos han sido eliminados.')));
+                }
+              }
+            },
+            child: const Text('Borrar'),
           ),
+        ),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.gavel_outlined),
+          title: Text('Aviso legal y política de privacidad'),
+          subtitle: Text('${ProbabilisticGuardrail.disclaimerEs} · Tus datos no se comparten con terceros.'),
+        ),
+        OutlinedButton(
+          onPressed: onReplayOnboarding,
+          child: const Text('Ver guía de bienvenida (2 pasos)'),
         ),
       ],
     );

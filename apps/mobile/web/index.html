@@ -1,58 +1,167 @@
 <!DOCTYPE html>
-<html>
+<html lang="es">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="GlobalValue: inversión en valor, predicción probabilística, inteligencia geopolítica y gestión de cartera.">
+  <meta name="theme-color" content="#0F4C5C" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#092B34" media="(prefers-color-scheme: dark)">
 
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
-
-  <!-- iOS meta tags & icons -->
+  <!-- iOS / Mobile PWA meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="globalvalue">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GlobalValue">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>globalvalue</title>
+  <title>GlobalValue — Inversión en Valor y Predicción Probabilística</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --fg: #0f172a;
+      --accent: #0F4C5C;
+      --muted: #64748b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1116;
+        --fg: #f1f5f9;
+        --accent: #38bdf8;
+        --muted: #94a3b8;
+      }
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #gv-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: var(--bg);
+      z-index: 9999;
+      transition: opacity 0.25s ease;
+    }
+    .gv-logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 22px;
+      letter-spacing: -0.5px;
+    }
+    .gv-bar {
+      width: 160px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(128,128,128,0.2);
+      overflow: hidden;
+    }
+    .gv-bar > div {
+      width: 45%;
+      height: 100%;
+      background: var(--accent);
+      animation: gv-slide 1.1s ease-in-out infinite;
+    }
+    @keyframes gv-slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .gv-bar > div { animation: none; width: 100%; }
+    }
+    #gv-install-banner {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: var(--accent);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 9998;
+      font-size: 13px;
+    }
+    #gv-install-banner button {
+      background: #fff;
+      color: #0F4C5C;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #gv-install-banner button.gv-dismiss {
+      background: transparent;
+      color: #fff;
+      padding: 4px 6px;
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="gv-splash" role="status" aria-live="polite" aria-label="Cargando GlobalValue">
+    <div class="gv-logo" aria-hidden="true">GV</div>
+    <strong>GlobalValue</strong>
+    <span style="font-size:13px;color:var(--muted)">Preparando datos y escenarios probabilísticos…</span>
+    <div class="gv-bar"><div></div></div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="gv-install-banner" role="dialog" aria-label="Instalar aplicación GlobalValue">
+    <span>Instala GlobalValue para acceso rápido y modo sin conexión</span>
+    <button id="gv-install-btn" type="button">Instalar</button>
+    <button id="gv-dismiss-btn" class="gv-dismiss" type="button" aria-label="Cerrar aviso">✕</button>
+  </div>
+
+  <script>
+    let deferredPrompt = null;
+    const banner = document.getElementById('gv-install-banner');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (!localStorage.getItem('gv_install_dismissed')) {
+        banner.style.display = 'flex';
+      }
+    });
+    document.getElementById('gv-install-btn').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      banner.style.display = 'none';
+    });
+    document.getElementById('gv-dismiss-btn').addEventListener('click', () => {
+      localStorage.setItem('gv_install_dismissed', '1');
+      banner.style.display = 'none';
+    });
+    window.addEventListener('flutter-first-frame', () => {
+      const splash = document.getElementById('gv-splash');
+      if (splash) {
+        splash.style.opacity = '0';
+        setTimeout(() => splash.remove(), 260);
+      }
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

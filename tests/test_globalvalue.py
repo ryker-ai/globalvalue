@@ -239,3 +239,73 @@ def test_bff_api_endpoints() -> None:
     assert client.post("/api/v1/alerts/evaluate").json()["evaluated"] is True
     assert client.get("/api/v1/drive/export").json()["sha256"]
 
+
+
+def test_phase2_security_headers_metrics_and_plain_errors() -> None:
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "DENY"
+    assert resp.headers.get("X-Request-ID")
+
+    m = client.get("/metrics")
+    assert m.status_code == 200
+    assert m.json()["http"]["total_requests"] >= 1
+
+    not_found = client.get("/api/v1/stocks/ZZZZ_NONEXISTENT_999")
+    assert not_found.status_code == 404
+    err = not_found.json()
+    assert err["code"] == "HTTP_404"
+    assert "action" in err and "request_id" in err
+
+
+def test_phase3_search_views_automations_exports_ical_and_gdpr() -> None:
+    # Global search
+    sr = client.get("/api/v1/search?q=msft")
+    assert sr.status_code == 200
+    assert any(r["id"] == "MSFT" for r in sr.json()["results"])
+
+    # Saved views
+    sv = client.post("/api/v1/views", json={"name": "Top Calidad", "preset": "buffett_core", "min_score": 75, "min_dividend_years": 5})
+    assert sv.status_code == 200
+    assert len(client.get("/api/v1/views").json()["views"]) >= 1
+
+    # Automation rules ("cuando pase X, haz Y")
+    ar = client.post("/api/v1/automations", json={"name": "Alerta tensión", "trigger_metric": "horizon_risk", "operator": ">=", "threshold": 30.0, "action_type": "NOTIFICAR"})
+    assert ar.status_code == 200
+    ev = client.post("/api/v1/automations/evaluate")
+    assert ev.status_code == 200
+    assert len(ev.json()["matched"]) >= 1
+
+    # Notes & Webhooks
+    assert client.post("/api/v1/notes", json={"entity_id": "V", "content": "Revisar margen operativo"}).status_code == 200
+    assert client.post("/api/v1/webhooks", json={"url": "https://example.org/hook", "events": ["SIGNAL_REVIEW"]}).status_code == 200
+
+    # CSV export + bulk import with duplicate detection
+    csv_out = client.get("/api/v1/export/portfolio.csv")
+    assert csv_out.status_code == 200
+    assert "ticker,shares,avg_cost,currency" in csv_out.text
+    imp = client.post("/api/v1/import/portfolio.csv", json={"csv_content": "ticker,shares,avg_cost,currency\nV,115,280.0,USD\n"})
+    assert imp.status_code == 200
+    assert imp.json()["imported"] == 1
+    assert imp.json()["duplicates_updated"] == 1
+
+    # Printable HTML/PDF report & iCal (.ics) export
+    rep = client.get("/api/v1/export/report.html")
+    assert rep.status_code == 200 and "Informe de Cartera" in rep.text
+    ics = client.get("/api/v1/calendar/economic.ics")
+    assert ics.status_code == 200 and "BEGIN:VCALENDAR" in ics.text
+
+    # Activity log & GDPR Art. 17 erasure
+    assert len(client.get("/api/v1/activity").json()["activity"]) >= 1
+    erased = client.delete("/api/v1/gdpr/erase")
+    assert erased.status_code == 200 and erased.json()["erased"] is True
+    # Re-seed one position so subsequent tests/runs have clean state
+    client.post("/api/v1/portfolio/positions", json={"ticker": "V", "shares": 110, "avg_cost": 278.5, "currency": "USD"})
+
+
+def test_phase4_desktop_launcher_helpers() -> None:
+    from services.bff.desktop_launcher import _find_free_port
+
+    port = _find_free_port(18080)
+    assert isinstance(port, int) and port > 1024

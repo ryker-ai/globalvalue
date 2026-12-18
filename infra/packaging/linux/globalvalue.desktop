@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GlobalValue
+GenericName=Inversión en Valor y Predicción Probabilística
+Comment=Plataforma de inversión en valor, predicción probabilística, geopolítica y gestión de cartera
+Exec=globalvalue
+Icon=globalvalue
+Terminal=false
+Categories=Finance;Office;Utility;
+StartupNotify=true
+StartupWMClass=globalvalue

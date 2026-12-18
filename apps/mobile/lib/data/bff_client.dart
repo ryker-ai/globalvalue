@@ -307,7 +307,85 @@ class GlobalValueBffClient {
       final resp = await _dio.get<Map<String, dynamic>>('/api/v1/drive/export');
       if (resp.data != null) return jsonEncode(resp.data!['payload']);
     } catch (_) {}
-    return jsonEncode({'version': 1, 'source': 'local_offline', 'positions': ['V', 'MSFT', 'ITX.MC', 'JNJ']});
+    return jsonEncode({'version': 2, 'source': 'local_offline', 'positions': ['V', 'MSFT', 'ITX.MC', 'JNJ']});
+  }
+
+  Future<List<Map<String, dynamic>>> globalSearch(String query) async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/search', queryParameters: {'q': query});
+      return (resp.data?['results'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    } catch (_) {
+      final q = query.trim().toLowerCase();
+      final fallback = [
+        {'type': 'stock', 'id': 'V', 'title': 'V · Visa Inc.', 'subtitle': 'NYSE · 312.6 USD'},
+        {'type': 'stock', 'id': 'MSFT', 'title': 'MSFT · Microsoft Corp', 'subtitle': 'NASDAQ · 439.2 USD'},
+        {'type': 'stock', 'id': 'ITX.MC', 'title': 'ITX.MC · Inditex', 'subtitle': 'BME · 51.4 EUR'},
+        {'type': 'stock', 'id': 'JNJ', 'title': 'JNJ · Johnson & Johnson', 'subtitle': 'NYSE · 158.2 USD'},
+        {'type': 'real_estate', 'id': 'US-TX-AUSTIN-78701', 'title': 'Austin, TX (ZIP 78701)', 'subtitle': 'FRED + FHFA + Zillow CSV'},
+      ];
+      if (q.isEmpty) return fallback;
+      return fallback.where((e) => e['title']!.toLowerCase().contains(q) || e['id']!.toLowerCase().contains(q)).toList();
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchActivity() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/activity');
+      return (resp.data?['activity'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [
+        {'action': 'INICIO_SESION', 'detail': 'Sesión iniciada en modo local-first', 'created_at': 'Hoy'},
+      ];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchWatchlist() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/watchlist');
+      return (resp.data?['items'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [
+        {'ticker': 'V'},
+        {'ticker': 'ITX.MC'},
+        {'ticker': 'MSFT'},
+      ];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAutomations() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/automations');
+      return (resp.data?['rules'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [
+        {'id': 1, 'name': 'Avisar si riesgo geopolítico entra en crisis', 'trigger_metric': 'horizon_risk', 'operator': '>=', 'threshold': 60.0, 'action_type': 'NOTIFICAR'},
+      ];
+    }
+  }
+
+  Future<String> exportPortfolioCsv() async {
+    try {
+      final resp = await _dio.get<String>('/api/v1/export/portfolio.csv');
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return 'ticker,shares,avg_cost,currency\nV,110,278.5,USD\nMSFT,70,398.0,USD\n';
+  }
+
+  Future<Map<String, dynamic>> importPortfolioCsv(String csvContent) async {
+    try {
+      final resp = await _dio.post<Map<String, dynamic>>('/api/v1/import/portfolio.csv', data: {'csv_content': csvContent});
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return {'imported': 0, 'duplicates_updated': 0, 'errors': ['Sin conexión con el servidor; reintenta al recuperar red.']};
+  }
+
+  Future<bool> eraseAllUserDataGdpr() async {
+    try {
+      await _dio.delete<Map<String, dynamic>>('/api/v1/gdpr/erase');
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   List<Map<String, dynamic>> _offlineScreenerFallback(String preset, {String? query}) {
