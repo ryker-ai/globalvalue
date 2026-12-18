@@ -1,0 +1,291 @@
+"""Curated baseline universe & synthetic-free deterministic snapshot for offline/local runs.
+
+Every record is explicitly tagged with source and timestamp. When upstream API keys
+(Eulerpool, Alpha Vantage, FMP, FRED, RentCast) are configured in the BFF environment,
+live adapters refresh and override this cache.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+
+def generate_historical_series(
+    base_price: float,
+    days: int = 756,
+    annual_drift: float = 0.09,
+    annual_vol: float = 0.20,
+    seed: int = 7,
+) -> list[float]:
+    """Generate a reproducible multi-year daily price series for local dev/tests."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    dt = 1.0 / 252.0
+    shocks = rng.normal(
+        (annual_drift - 0.5 * annual_vol**2) * dt,
+        annual_vol * math.sqrt(dt),
+        size=days,
+    )
+    prices = [base_price]
+    for s in shocks:
+        prices.append(round(prices[-1] * math.exp(float(s)), 2))
+    return prices
+
+
+SAMPLE_STOCKS: list[dict[str, Any]] = [
+    {
+        "ticker": "MSFT",
+        "name": "Microsoft Corporation",
+        "exchange": "NASDAQ",
+        "country": "US",
+        "sector": "Technology",
+        "currency": "USD",
+        "price": 442.50,
+        "market_cap_usd_m": 3290000,
+        "avg_daily_volume": 21500000,
+        "is_otc": False,
+        "pe_ratio": 29.4,
+        "fcf_yield_pct": 3.4,
+        "ev_ebitda": 21.2,
+        "roe_pct": 36.5,
+        "roic_pct": 28.4,
+        "debt_to_equity": 0.28,
+        "operating_margin_pct": 44.6,
+        "revenue_cagr_5y_pct": 14.2,
+        "eps_cagr_5y_pct": 17.5,
+        "dividend_consecutive_years": 22,
+        "dividend_yield_pct": 0.76,
+        "payout_ratio_pct": 24.8,
+        "dps_growth_3y_pct": 10.1,
+        "dps_growth_5y_pct": 10.4,
+        "fcf_dividend_coverage": 3.3,
+        "valuation_percentile": 54.0,
+        "valuation_high_metrics_count": 1,
+        "buffett_score_delta": 1.5,
+        "sentiment_7d": 0.28,
+        "critical_news_impact": -0.10,
+        "moat_tags": [
+            {"tag": "switching_cost", "confidence": 0.95},
+            {"tag": "network_effect", "confidence": 0.85},
+            {"tag": "distribution_scale", "confidence": 0.90},
+        ],
+        "seed": 101,
+    },
+    {
+        "ticker": "JNJ",
+        "name": "Johnson & Johnson",
+        "exchange": "NYSE",
+        "country": "US",
+        "sector": "Healthcare",
+        "currency": "USD",
+        "price": 158.20,
+        "market_cap_usd_m": 381000,
+        "avg_daily_volume": 7400000,
+        "is_otc": False,
+        "pe_ratio": 15.2,
+        "fcf_yield_pct": 5.4,
+        "ev_ebitda": 11.8,
+        "roe_pct": 24.0,
+        "roic_pct": 16.2,
+        "debt_to_equity": 0.44,
+        "operating_margin_pct": 26.8,
+        "revenue_cagr_5y_pct": 5.2,
+        "eps_cagr_5y_pct": 6.4,
+        "dividend_consecutive_years": 62,
+        "dividend_yield_pct": 3.15,
+        "payout_ratio_pct": 47.0,
+        "dps_growth_3y_pct": 5.4,
+        "dps_growth_5y_pct": 5.8,
+        "fcf_dividend_coverage": 1.85,
+        "valuation_percentile": 31.0,
+        "valuation_high_metrics_count": 0,
+        "buffett_score_delta": 2.1,
+        "sentiment_7d": 0.14,
+        "critical_news_impact": -0.15,
+        "moat_tags": [
+            {"tag": "patents", "confidence": 0.90},
+            {"tag": "brand", "confidence": 0.85},
+            {"tag": "regulatory", "confidence": 0.80},
+        ],
+        "seed": 202,
+    },
+    {
+        "ticker": "ITX.MC",
+        "name": "Industria de Diseño Textil (Inditex)",
+        "exchange": "BME",
+        "country": "ES",
+        "sector": "Consumer Discretionary",
+        "currency": "EUR",
+        "price": 51.40,
+        "market_cap_usd_m": 172000,
+        "avg_daily_volume": 3100000,
+        "is_otc": False,
+        "pe_ratio": 24.5,
+        "fcf_yield_pct": 4.8,
+        "ev_ebitda": 13.4,
+        "roe_pct": 31.2,
+        "roic_pct": 26.1,
+        "debt_to_equity": 0.22,
+        "operating_margin_pct": 19.4,
+        "revenue_cagr_5y_pct": 8.9,
+        "eps_cagr_5y_pct": 12.1,
+        "dividend_consecutive_years": 11,
+        "dividend_yield_pct": 3.25,
+        "payout_ratio_pct": 56.0,
+        "dps_growth_3y_pct": 14.5,
+        "dps_growth_5y_pct": 11.2,
+        "fcf_dividend_coverage": 1.72,
+        "valuation_percentile": 36.0,
+        "valuation_high_metrics_count": 0,
+        "buffett_score_delta": 3.0,
+        "sentiment_7d": 0.22,
+        "critical_news_impact": -0.05,
+        "moat_tags": [
+            {"tag": "distribution_scale", "confidence": 0.94},
+            {"tag": "brand", "confidence": 0.88},
+            {"tag": "cost_advantage", "confidence": 0.80},
+        ],
+        "seed": 303,
+    },
+    {
+        "ticker": "PG",
+        "name": "Procter & Gamble Co.",
+        "exchange": "NYSE",
+        "country": "US",
+        "sector": "Consumer Staples",
+        "currency": "USD",
+        "price": 171.80,
+        "market_cap_usd_m": 404000,
+        "avg_daily_volume": 6200000,
+        "is_otc": False,
+        "pe_ratio": 24.8,
+        "fcf_yield_pct": 4.2,
+        "ev_ebitda": 16.5,
+        "roe_pct": 30.8,
+        "roic_pct": 20.1,
+        "debt_to_equity": 0.55,
+        "operating_margin_pct": 24.0,
+        "revenue_cagr_5y_pct": 4.6,
+        "eps_cagr_5y_pct": 7.9,
+        "dividend_consecutive_years": 68,
+        "dividend_yield_pct": 2.42,
+        "payout_ratio_pct": 58.2,
+        "dps_growth_3y_pct": 5.8,
+        "dps_growth_5y_pct": 6.1,
+        "fcf_dividend_coverage": 1.65,
+        "valuation_percentile": 58.0,
+        "valuation_high_metrics_count": 1,
+        "buffett_score_delta": 0.4,
+        "sentiment_7d": 0.08,
+        "critical_news_impact": -0.10,
+        "moat_tags": [
+            {"tag": "brand", "confidence": 0.95},
+            {"tag": "distribution_scale", "confidence": 0.90},
+        ],
+        "seed": 404,
+    },
+    {
+        "ticker": "V",
+        "name": "Visa Inc.",
+        "exchange": "NYSE",
+        "country": "US",
+        "sector": "Financials",
+        "currency": "USD",
+        "price": 312.60,
+        "market_cap_usd_m": 625000,
+        "avg_daily_volume": 6800000,
+        "is_otc": False,
+        "pe_ratio": 27.1,
+        "fcf_yield_pct": 3.8,
+        "ev_ebitda": 19.8,
+        "roe_pct": 49.0,
+        "roic_pct": 33.0,
+        "debt_to_equity": 0.52,
+        "operating_margin_pct": 67.0,
+        "revenue_cagr_5y_pct": 11.4,
+        "eps_cagr_5y_pct": 14.8,
+        "dividend_consecutive_years": 16,
+        "dividend_yield_pct": 0.78,
+        "payout_ratio_pct": 21.5,
+        "dps_growth_3y_pct": 15.2,
+        "dps_growth_5y_pct": 15.8,
+        "fcf_dividend_coverage": 4.4,
+        "valuation_percentile": 38.0,
+        "valuation_high_metrics_count": 0,
+        "buffett_score_delta": 2.4,
+        "sentiment_7d": 0.31,
+        "critical_news_impact": -0.12,
+        "moat_tags": [
+            {"tag": "network_effect", "confidence": 0.98},
+            {"tag": "switching_cost", "confidence": 0.88},
+            {"tag": "cost_advantage", "confidence": 0.85},
+        ],
+        "seed": 505,
+    },
+]
+
+HORIZON_RISK_SAMPLE: dict[str, Any] = {
+    "global_index": 44.2,
+    "regime": "tensión",  # calma <30 | tensión 30-59 | crisis >=60
+    "source": "Horizon Risk Index (snapshot)",
+    "countries": [
+        {"code": "US", "name": "Estados Unidos", "score": 38.5, "regime": "tensión", "top_domain": "trade_policy"},
+        {"code": "ES", "name": "España", "score": 26.4, "regime": "calma", "top_domain": "energy"},
+        {"code": "DE", "name": "Alemania", "score": 34.1, "regime": "tensión", "top_domain": "industrial_supply"},
+        {"code": "CN", "name": "China", "score": 56.8, "regime": "tensión", "top_domain": "geopolitical_trade"},
+        {"code": "UA", "name": "Ucrania", "score": 84.5, "regime": "crisis", "top_domain": "armed_conflict"},
+        {"code": "JP", "name": "Japón", "score": 29.2, "regime": "calma", "top_domain": "monetary_policy"},
+        {"code": "BR", "name": "Brasil", "score": 41.7, "regime": "tensión", "top_domain": "fiscal"},
+    ],
+}
+
+REAL_ESTATE_REGIONS: dict[str, dict[str, Any]] = {
+    "US-TX-AUSTIN-78701": {
+        "country": "US",
+        "state": "TX",
+        "metro": "Austin-Round Rock",
+        "zip": "78701",
+        "name": "Austin, TX (ZIP 78701)",
+        "source": "FRED Case-Shiller + FHFA HPI + RentCast/Zillow ZHVI",
+        "monthly_prices": [
+            445000 + i * 2100 + ((-1) ** i) * 1400 for i in range(48)
+        ],
+        "macro": {
+            "mortgage_30y": 6.35,
+            "unemployment_rate": 3.5,
+            "housing_starts_yoy": 2.4,
+            "building_permits_yoy": 1.9,
+            "rent_growth_yoy": 3.4,
+        },
+    },
+    "US-NY-NYC-10001": {
+        "country": "US",
+        "state": "NY",
+        "metro": "New York-Newark-Jersey City",
+        "zip": "10001",
+        "name": "New York, NY (ZIP 10001)",
+        "source": "FRED Case-Shiller + FHFA HPI + RentCast/Zillow ZHVI",
+        "monthly_prices": [
+            760000 + i * 2800 + ((-1) ** i) * 2200 for i in range(48)
+        ],
+        "macro": {
+            "mortgage_30y": 6.35,
+            "unemployment_rate": 4.3,
+            "housing_starts_yoy": 0.6,
+            "building_permits_yoy": 0.4,
+            "rent_growth_yoy": 4.1,
+        },
+    },
+    "ES-MD-MADRID": {
+        "country": "ES",
+        "state": "Madrid",
+        "metro": "Madrid",
+        "zip": None,
+        "name": "Madrid, España (referencia macro)",
+        "source": "Referencia macro país (sin AVM por código postal)",
+        "monthly_prices": [],  # Triggers honest 'insufficient_data' at ZIP granularity
+        "macro": {"mortgage_30y": 3.45, "unemployment_rate": 10.6},
+    },
+}

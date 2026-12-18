@@ -1,0 +1,87 @@
+name: GlobalValue CI/CD (5 Platforms + BFF + Conveyor + Firebase)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"   # 02:00 UTC daily universe sync
+    - cron: "0 5 * * 0"   # Sunday 05:00 UTC rolling 24m backtest & conformal calibration
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/bff/requirements.txt
+      - run: PYTHONPATH=.:packages:services pytest -v
+
+  flutter-matrix:
+    needs: backend-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: android
+            os: ubuntu-latest
+            cmd: flutter build appbundle --release
+          - target: ios
+            os: macos-latest
+            cmd: flutter build ipa --release --no-codesign
+          - target: macos
+            os: macos-latest
+            cmd: flutter build macos --release
+          - target: windows
+            os: windows-latest
+            cmd: flutter build windows --release
+          - target: web
+            os: ubuntu-latest
+            cmd: flutter build web --release
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter test
+          ${{ matrix.cmd }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: globalvalue-${{ matrix.target }}
+          path: apps/mobile/build
+
+  conveyor-desktop-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: flutter-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package & sign Windows MSIX + macOS DMG/Sparkle via Conveyor
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          echo "conveyor -f infra/conveyor/conveyor.conf make site"
+
+  deploy-pwa-firebase:
+    if: github.ref == 'refs/heads/main'
+    needs: flutter-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: globalvalue-web
+          path: apps/mobile/build
+      - name: Deploy PWA to Firebase Hosting
+        if: ${{ secrets.FIREBASE_TOKEN != '' }}
+        run: npx firebase-tools deploy --only hosting --config infra/firebase/firebase.json --token "${{ secrets.FIREBASE_TOKEN }}"

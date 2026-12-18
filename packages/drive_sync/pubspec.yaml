@@ -1,0 +1,11 @@
+name: drive_sync
+description: Local-first Google Drive appDataFolder encrypted backup & newerWins sync for GlobalValue.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  crypto: ^3.0.3
+  encrypt: ^5.0.3

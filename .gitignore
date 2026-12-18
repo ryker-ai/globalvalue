@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+apps/mobile/build/
+apps/web-pwa/build/
+packages/*/.dart_tool/
+packages/*/build/
+*.g.dart
+*.freezed.dart
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

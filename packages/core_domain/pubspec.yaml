@@ -1,0 +1,7 @@
+name: core_domain
+description: Core domain models and probabilistic guardrails for GlobalValue.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"

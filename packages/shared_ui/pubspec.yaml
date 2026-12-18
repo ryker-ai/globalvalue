@@ -1,0 +1,13 @@
+name: shared_ui
+description: Shared probabilistic visualization widgets for GlobalValue (P10-P90 fan chart, Horizon risk thermometer, signal explainability).
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  core_domain:
+    path: ../core_domain
