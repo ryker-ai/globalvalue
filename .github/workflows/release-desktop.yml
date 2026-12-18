@@ -167,10 +167,18 @@ jobs:
             echo "APPLE_CERTIFICATE_P12 no configurado; .dmg generado con firma ad-hoc íntegra (ver README-MACOS.md)."
           fi
           test -s "$DMG"
+      - name: Build iOS (iPhone) IPA on same macOS runner
+        working-directory: apps/mobile
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p Payload ../../dist/macos
+          cp -r build/ios/iphoneos/Runner.app Payload/GlobalValue.app
+          zip -qr "../../dist/macos/GlobalValue-${{ steps.ver.outputs.version }}-iOS-unsigned.ipa" Payload
+          rm -rf Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-dmg
-          path: dist/macos/*.dmg
+          name: apple-packages
+          path: dist/macos/*
 
   build-linux:
     runs-on: ubuntu-latest
@@ -289,35 +297,8 @@ jobs:
           name: android-packages
           path: dist/android/*
 
-  build-ios:
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Determine release version
-        id: ver
-        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-      - name: Build iOS (iPhone) IPA
-        working-directory: apps/mobile
-        run: |
-          flutter pub get
-          flutter build ios --release --no-codesign
-          mkdir -p Payload ../../dist/ios
-          cp -r build/ios/iphoneos/Runner.app Payload/GlobalValue.app
-          zip -qr "../../dist/ios/GlobalValue-${{ steps.ver.outputs.version }}-iOS-unsigned.ipa" Payload
-          rm -rf Payload
-          ls -lh ../../dist/ios/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-ipa
-          path: dist/ios/*.ipa
-
   publish-release:
-    needs: [build-windows, build-macos, build-linux, build-android, build-ios]
+    needs: [build-windows, build-macos, build-linux, build-android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
