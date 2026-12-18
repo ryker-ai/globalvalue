@@ -377,3 +377,17 @@ def test_v211_version_scripts_and_os_guides() -> None:
     gradle = (root / "apps/mobile/android/app/build.gradle.kts").read_text(encoding="utf-8")
     assert 'create("release")' in gradle
     assert "isDebuggable = false" in gradle
+
+
+def test_v212_windowed_none_stdio_guard() -> None:
+    import sys
+    from services.bff.desktop_launcher import _ensure_stdio
+
+    orig_out, orig_err = sys.stdout, sys.stderr
+    try:
+        sys.stdout = None
+        sys.stderr = None
+        _ensure_stdio()
+        assert sys.stdout is not None and sys.stderr is not None
+    finally:
+        sys.stdout, sys.stderr = orig_out, orig_err

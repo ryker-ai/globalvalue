@@ -38,7 +38,16 @@ def _log_dir() -> Path:
     return d
 
 
+def _ensure_stdio() -> None:
+    """Prevent crashes under PyInstaller --windowed on Windows where stdout/stderr are None."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def _configure_launcher_logger() -> logging.Logger:
+    _ensure_stdio()
     log = logging.getLogger("globalvalue.desktop_launcher")
     if not log.handlers:
         log.setLevel(logging.INFO)
@@ -139,7 +148,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_shutdown)
     signal.signal(signal.SIGINT, _handle_shutdown)
 
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
 
 
 if __name__ == "__main__":

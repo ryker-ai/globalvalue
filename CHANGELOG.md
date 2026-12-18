@@ -2,6 +2,10 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [2.1.2] - 2026-12-18
+### Corregido
+- **Windows (`--windowed` PyInstaller)**: corregido el crash en el arranque de `globalvalue-bff.exe` cuando `sys.stdout`/`sys.stderr` son `None` bajo `--windowed` mediante `_ensure_stdio()` + `uvicorn.run(..., log_config=None)` (verificado por smoke test real en runner Windows).
+
 ## [2.1.1] - 2026-12-18
 ### Corregido
 - **macOS (error «está dañado»)**: corregida la corrupción de firma de código al incrustar `globalvalue-bff` en `globalvalue.app/Contents/MacOS/` mediante re-firma obligatoria (`codesign --deep --force` + `codesign --verify --deep --strict`) y pipeline completo de notarización (`notarytool` + `stapler` + `spctl`) condicionado a GitHub Secrets.
