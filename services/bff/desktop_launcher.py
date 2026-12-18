@@ -120,6 +120,14 @@ def main() -> None:
         app.mount("/", StaticFiles(directory=str(pwa_dir), html=True), name="pwa")
 
     open_browser = os.getenv("GLOBALVALUE_OPEN_BROWSER", "1") == "1"
+    if os.getenv("GLOBALVALUE_SKIP_UPDATE_CHECK", "0") != "1":
+        try:
+            from services.bff.app.updater import check_for_mandatory_update
+
+            upd = check_for_mandatory_update(current_version=APP_VERSION)
+            _emit_json(log, "mandatory_update_check", status=upd.get("status"), latest=upd.get("latest_version"), mandatory=upd.get("mandatory"))
+        except Exception:
+            pass
     _emit_json(
         log,
         "startup",

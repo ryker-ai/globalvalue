@@ -489,3 +489,128 @@ class EmptyStateCard extends StatelessWidget {
     );
   }
 }
+
+
+/// Bloque 8.4: Mathematical 4-Price Valuation Widget (Ideal / Bueno / Regular / Caro) with traffic light.
+class PriceValuation4Card extends StatelessWidget {
+  const PriceValuation4Card({super.key, required this.data});
+  final Map<String, dynamic> data;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (data['status'] != 'ok') {
+      return EmptyStateCard(
+        icon: Icons.calculate_outlined,
+        title: 'Datos insuficientes para valoración',
+        message: '${data['reason'] ?? 'No hay datos fundamentales verificados.'}',
+      );
+    }
+    final sem = '${data['semaforo'] ?? 'AMARILLO'}';
+    final semColor = sem == 'VERDE' ? Colors.green.shade700 : (sem == 'ROJO' ? Colors.red.shade700 : Colors.amber.shade800);
+    final cur = '${data['currency'] ?? 'USD'}';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Estimación Matemática de 4 Precios', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                Chip(
+                  label: Text('$sem · ${data['zona'] ?? ''}'),
+                  backgroundColor: semColor.withValues(alpha: 0.16),
+                  labelStyle: TextStyle(color: semColor, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                _MetricPill(label: 'Actual', value: '${data['current_price']} $cur'),
+                _MetricPill(label: 'Precio Bueno (Margen)', value: '${data['precio_bueno']} $cur'),
+                _MetricPill(label: 'Precio Ideal (Intrínseco)', value: '${data['precio_ideal']} $cur'),
+                _MetricPill(label: 'Precio Regular (Media)', value: '${data['precio_regular']} $cur'),
+                _MetricPill(label: 'Precio Caro', value: '${data['precio_caro']} $cur'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('${data['explicacion_llana'] ?? ''}', style: theme.textTheme.bodySmall),
+            const SizedBox(height: 6),
+            Text(
+              '${data['disclaimer'] ?? 'Estimación matemática informativa, no asesoramiento financiero.'}',
+              style: theme.textTheme.labelSmall?.copyWith(fontStyle: FontStyle.italic),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bloque 7.2: Real-time Quote Ticker Bar with market status, last updated time, and delay warning.
+class LiveQuoteTickerBar extends StatelessWidget {
+  const LiveQuoteTickerBar({super.key, required this.quote, required this.onRefresh});
+  final Map<String, dynamic> quote;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final chg = (quote['change_pct'] as num? ?? 0).toDouble();
+    final isOpen = quote['market_status'] == 'OPEN';
+    final isDelayed = quote['is_delayed'] == true;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${quote['symbol']} · ${quote['price']} ${quote['currency'] ?? 'USD'} (${chg >= 0 ? '+' : ''}${chg.toStringAsFixed(2)}%)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: chg >= 0 ? Colors.green.shade700 : Colors.red.shade700,
+                  ),
+                ),
+                Text(
+                  'Última actualización: ${quote['updated_at'] ?? 'Ahora'} · ${isDelayed ? (quote['delay_warning'] ?? 'Datos con retraso') : 'Tiempo real'}',
+                  style: theme.textTheme.labelSmall,
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Chip(
+                  label: Text(isOpen ? 'Mercado ABIERTO' : 'Mercado CERRADO'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  tooltip: 'Actualizar cotización ahora',
+                  onPressed: onRefresh,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

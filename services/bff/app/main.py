@@ -70,6 +70,10 @@ app.add_middleware(
 )
 
 
+from services.bff.app.v30_routes import router as v30_router
+
+app.include_router(v30_router)
+
 @app.exception_handler(HTTPException)
 async def plain_language_http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     req_id = request.headers.get("X-Request-ID", "local")

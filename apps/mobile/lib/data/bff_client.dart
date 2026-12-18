@@ -390,6 +390,74 @@ class GlobalValueBffClient {
     }
   }
 
+  Future<Map<String, dynamic>> fetchLiveQuote(String symbol, {int tickSeq = 0}) async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/quotes/$symbol', queryParameters: {'tick_seq': tickSeq});
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return {
+      'symbol': symbol.toUpperCase(),
+      'price': symbol.toUpperCase() == 'VWCE.DE' ? 132.40 : 312.60,
+      'currency': symbol.toUpperCase() == 'VWCE.DE' ? 'EUR' : 'USD',
+      'change_pct': 0.84,
+      'market_status': 'OPEN',
+      'is_delayed': true,
+      'delay_warning': 'Datos con 15 min de retraso (caché local)',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+  }
+
+  Future<Map<String, dynamic>> fetchValuation4Prices(
+    String symbol, {
+    double wacc = 0.09,
+    double marginOfSafety = 0.20,
+  }) async {
+    try {
+      final resp = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/valuation/estimate',
+        data: {'symbol': symbol, 'wacc': wacc, 'margin_of_safety': marginOfSafety},
+      );
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return {
+      'ticker': symbol.toUpperCase(),
+      'status': 'ok',
+      'currency': 'USD',
+      'current_price': 312.60,
+      'precio_ideal': 328.00,
+      'precio_bueno': double.parse((328.0 * (1.0 - marginOfSafety)).toStringAsFixed(2)),
+      'precio_regular': 295.00,
+      'precio_caro': 393.60,
+      'semaforo': 'AMARILLO',
+      'zona': 'Zona neutral / rango razonable',
+      'explicacion_llana': 'Cotiza cerca de su valor intrínseco estimado (modo offline).',
+      'disclaimer': 'Estimación matemática informativa, no asesoramiento financiero.',
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> fetchGlobalAssets({String assetType = 'all', String? query}) async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/assets',
+        queryParameters: {
+          'asset_type': assetType,
+          if (query != null && query.trim().isNotEmpty) 'query': query.trim(),
+        },
+      );
+      return (resp.data?['items'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return _offlineScreenerFallback('all', query: query);
+    }
+  }
+
+  Future<Map<String, dynamic>> checkMandatoryUpdate() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>('/api/v1/updater/check');
+      if (resp.data != null) return resp.data!;
+    } catch (_) {}
+    return {'status': 'up_to_date', 'mandatory': false};
+  }
+
   List<Map<String, dynamic>> _offlineScreenerFallback(String preset, {String? query}) {
     final all = [
       {

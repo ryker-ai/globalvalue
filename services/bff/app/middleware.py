@@ -138,6 +138,8 @@ class SecurityAndObservabilityMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        if any(seg in request.url.path for seg in ("/quotes/", "/charts/", "/stream/")):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
 
         logger.info(
             json.dumps(

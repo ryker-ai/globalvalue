@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [3.0.0] - 2026-12-18
+### Añadido
+- **Categorización global de activos (Bloque 2)**: 11 tipos de activo y 20+ países con filtros combinables GICS, estilo, factor, liquidez, temática y metadatos completos de ETFs (NAV, TER, AUM, réplica, distribución, domicilio, emisor) en `/api/v1/assets` y `/api/v1/assets/categories`.
+- **Análisis profesionales y estimación matemática de 4 precios (Bloques 3 y 8)**: cálculo auditable de *Precio Ideal*, *Precio Bueno*, *Precio Regular* y *Precio Caro* con semáforo (`VERDE`/`AMARILLO`/`ROJO`) e hipótesis ajustables por el usuario (`WACC`, `g`, margen de seguridad) tanto para **acciones** (DCF + Graham + Múltiplos + Gordon + calidad/riesgo) como para **ETFs** (NAV + TER + índice subyacente) en `/api/v1/valuation/estimate` y `/api/v1/analysis/{symbol}`, más RSI, MACD, SMA 50/100/200, Bollinger, ATR, Sharpe, Sortino, Calmar y simulador DRIP 10a.
+- **Suite de inversor profesional y 10 categorías de sugerencias (Bloques 4 y 6)**: 7 carteras modelo (Buffett, Graham, Lynch, Greenblatt, Klarman, Marks, Jubilación), seguimiento de tesis (`/api/v1/theses`), análisis de desviaciones con semáforo (`/api/v1/portfolio/deviations`), comparador de hasta 5 activos (`/api/v1/compare`), simulador Monte Carlo de jubilación/DCA (`/api/v1/simulators/retirement`), estimador fiscal por país (`/api/v1/tax/estimate`) y 10 categorías de sugerencias (`/api/v1/suggestions`).
+- **Actualización obligatoria desde GitHub (Bloque 5)**: `GET /api/v1/updater/check`, verificación `SHA256SUMS.txt` obligatoria, integración en `desktop_launcher.py` y generación automática de **`latest.json`** en cada Release.
+- **Tiempo real unificado (Bloque 7)**: WebSocket `WS /api/v1/quotes/stream`, REST por lotes para 50+ activos `/api/v1/quotes/batch`, `/api/v1/quotes/{symbol}`, `/api/v1/charts/{symbol}`, estado de mercado abierto/cerrado, aviso explícito de retraso y `Cache-Control: no-store` en BFF y Firebase Hosting.
+
 ## [2.1.2] - 2026-12-18
 ### Corregido
 - **Windows (`--windowed` PyInstaller)**: corregido el crash en el arranque de `globalvalue-bff.exe` cuando `sys.stdout`/`sys.stderr` son `None` bajo `--windowed` mediante `_ensure_stdio()` + `uvicorn.run(..., log_config=None)` (verificado por smoke test real en runner Windows).

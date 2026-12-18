@@ -10,7 +10,7 @@ import 'data/bff_client.dart';
 import 'data/local/drift_schema.dart';
 import 'services/desktop_bff_manager.dart';
 
-const String kAppVersion = '2.1.2';
+const String kAppVersion = '3.0.0';
 
 final bffClientProvider = Provider<GlobalValueBffClient>((ref) => GlobalValueBffClient());
 final selectedTickerProvider = StateProvider<String>((ref) => 'V');
@@ -647,6 +647,9 @@ class _StockAndPredictionScreen extends ConsumerStatefulWidget {
 class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionScreen> {
   String _horizon = '60d';
   String _model = 'chronos-3-small';
+  int _tickSeq = 0;
+  double _wacc = 0.09;
+  double _marginOfSafety = 0.20;
 
   @override
   Widget build(BuildContext context) {
@@ -667,6 +670,66 @@ class _StockAndPredictionScreenState extends ConsumerState<_StockAndPredictionSc
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            FutureBuilder<Map<String, dynamic>>(
+              future: client.fetchLiveQuote(ticker, tickSeq: _tickSeq),
+              builder: (context, qSnap) {
+                if (!qSnap.hasData) return const SkeletonCard(height: 76);
+                return LiveQuoteTickerBar(
+                  quote: qSnap.data!,
+                  onRefresh: () => setState(() => _tickSeq++),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            FutureBuilder<Map<String, dynamic>>(
+              future: client.fetchValuation4Prices(ticker, wacc: _wacc, marginOfSafety: _marginOfSafety),
+              builder: (context, vSnap) {
+                if (!vSnap.hasData) return const SkeletonCard(height: 130);
+                return Column(
+                  children: [
+                    PriceValuation4Card(data: vSnap.data!),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Text('WACC (${(_wacc * 100).toStringAsFixed(1)}%):'),
+                                Expanded(
+                                  child: Slider(
+                                    value: _wacc,
+                                    min: 0.05,
+                                    max: 0.15,
+                                    divisions: 10,
+                                    onChanged: (v) => setState(() => _wacc = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Text('Margen seguridad (${(_marginOfSafety * 100).round()}%):'),
+                                Expanded(
+                                  child: Slider(
+                                    value: _marginOfSafety,
+                                    min: 0.10,
+                                    max: 0.40,
+                                    divisions: 6,
+                                    onChanged: (v) => setState(() => _marginOfSafety = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
