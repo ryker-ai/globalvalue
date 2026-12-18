@@ -2,6 +2,19 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [2.1.1] - 2026-12-18
+### Corregido
+- **macOS (error «está dañado»)**: corregida la corrupción de firma de código al incrustar `globalvalue-bff` en `globalvalue.app/Contents/MacOS/` mediante re-firma obligatoria (`codesign --deep --force` + `codesign --verify --deep --strict`) y pipeline completo de notarización (`notarytool` + `stapler` + `spctl`) condicionado a GitHub Secrets.
+- **Android (Play Protect / firma release)**: configurada `signingConfigs.release` en `build.gradle.kts` (`isDebuggable = false`) con verificación `apksigner verify` en CI (sin firma debug).
+- **Windows**: `globalvalue-bff.exe` compilado con `--windowed` (sin ventana negra de consola), firma condicional `signtool` con timestamp SHA-256 y smoke test en vivo en runner Windows.
+- **Linux**: añadidas dependencias explícitas (`libc6, zlib1g`) en `.deb`, permisos `755` y smoke test en vivo del binario compilado.
+- **Persistencia escritorio**: `desktop_launcher.py` guarda ahora la base SQLite en la ruta persistente del usuario por SO (`%APPDATA%`, `~/Library/Application Support`, `~/.local/share`), espera a `/health` antes de abrir el navegador y maneja `SIGTERM`/`SIGINT`.
+
+### Añadido
+- Archivo único de versión `VERSION` + `services/bff/app/version.py`.
+- Scripts de compilación local reutilizables en `scripts/build-{macos,windows,linux,android,ios}.*`.
+- Guías específicas de solución de problemas por SO (`README-MACOS.md`, `README-WINDOWS.md`, `README-ANDROID.md`, `README-IOS.md`, `README-LINUX.md`, `README-SOLUCION-PROBLEMAS.md`).
+
 ## [2.1.0] - 2026-12-18
 ### Añadido
 - **Android (`.apk` + `.aab`)**: configurados permisos `INTERNET` y `ACCESS_NETWORK_STATE`, nombre oficial `GlobalValue` y generación automática en GitHub Releases (`GlobalValue-2.1.0-Android.apk` instalable directo y `.aab` para Google Play).

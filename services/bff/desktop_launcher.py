@@ -1,8 +1,9 @@
 """Standalone Desktop Launcher for GlobalValue (Windows / macOS / Linux).
 
-Starts the integrated FastAPI BFF on 127.0.0.1:18080 (or next free port),
-mounts the compiled PWA bundle when available, and emits structured JSON logs
-to the user's local application log directory.
+- Uses persistent OS-specific user data directory for SQLite DB (APPDATA / Application Support / XDG_DATA_HOME)
+- Assigns a free loopback port dynamically if 127.0.0.1:18080 is busy
+- Waits for /health HTTP 200 before opening the browser window
+- Handles SIGTERM/SIGINT cleanly and emits structured JSON logs to launcher.log
 """
 
 from __future__ import annotations
@@ -12,27 +13,29 @@ import json
 import logging
 import os
 from pathlib import Path
+import signal
 import socket
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-from services.bff.app.main import APP_VERSION, app
+from services.bff.app.version import APP_VERSION, get_user_data_dir
+
+# Ensure persistent user SQLite database path before importing BFF app
+os.environ.setdefault("GLOBALVALUE_DB_PATH", str(get_user_data_dir() / "globalvalue.db"))
+
+from services.bff.app.main import app  # noqa: E402
 
 
 def _log_dir() -> Path:
-    if sys.platform == "win32":
-        base = Path(os.getenv("LOCALAPPDATA", Path.home())) / "GlobalValue" / "logs"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Logs" / "GlobalValue"
-    else:
-        base = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "globalvalue"
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    d = get_user_data_dir() / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def _configure_launcher_logger() -> logging.Logger:
@@ -86,6 +89,19 @@ def _locate_pwa_dir() -> Path | None:
     return None
 
 
+def _wait_until_healthy(port: int, timeout_seconds: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    url = f"http://127.0.0.1:{port}/health"
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1.0) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.25)
+    return False
+
+
 def main() -> None:
     log = _configure_launcher_logger()
     preferred_port = int(os.getenv("GLOBALVALUE_PORT", "18080"))
@@ -100,17 +116,28 @@ def main() -> None:
         "startup",
         host="127.0.0.1",
         port=port,
+        db_path=os.environ.get("GLOBALVALUE_DB_PATH"),
         pwa_mounted=pwa_dir is not None,
         open_browser=open_browser,
         platform=sys.platform,
     )
 
     if open_browser:
-        def _open() -> None:
-            time.sleep(1.2)
-            webbrowser.open(f"http://127.0.0.1:{port}")
+        def _open_when_ready() -> None:
+            if _wait_until_healthy(port, timeout_seconds=12.0):
+                _emit_json(log, "health_ready_opening_browser", url=f"http://127.0.0.1:{port}")
+                webbrowser.open(f"http://127.0.0.1:{port}")
+            else:
+                _emit_json(log, "health_timeout", port=port)
 
-        threading.Thread(target=_open, daemon=True).start()
+        threading.Thread(target=_open_when_ready, daemon=True).start()
+
+    def _handle_shutdown(signum: int, _frame: object) -> None:
+        _emit_json(log, "shutdown_signal", signum=signum)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _handle_shutdown)
+    signal.signal(signal.SIGINT, _handle_shutdown)
 
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 

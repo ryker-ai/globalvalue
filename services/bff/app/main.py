@@ -39,9 +39,8 @@ from services.bff.app.sample_universe import (
     generate_historical_series,
 )
 from services.bff.app.scoring import compute_buffett_score, evaluate_conditional_signal
+from services.bff.app.version import APP_VERSION
 from services.cron.scheduler import CRON_SCHEDULE, ReactiveTriggerEngine
-
-APP_VERSION = "2.1.0"
 
 app = FastAPI(
     title="GlobalValue BFF API",

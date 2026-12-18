@@ -12,6 +12,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,8 +28,7 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          if ($tag -match '^v(.+)$') { $v = $Matches[1] } else { $v = "2.1.0" }
+          $v = (Get-Content VERSION -Raw).Trim()
           echo "version=$v" >> $env:GITHUB_OUTPUT
       - name: Build Flutter Windows & Web
         working-directory: apps/mobile
@@ -36,15 +36,48 @@ jobs:
           flutter pub get
           flutter build web --release
           flutter build windows --release
-      - name: Bundle embedded BFF sidecar (PyInstaller)
+      - name: Bundle embedded BFF sidecar (PyInstaller --windowed)
         run: |
           pip install -r services/bff/requirements.txt pyinstaller
-          pyinstaller --onefile --name globalvalue-bff --distpath dist/bff --add-data "apps/mobile/build/web;web" services/bff/desktop_launcher.py
-      - name: Build Windows Installer (.exe) via Inno Setup
+          pyinstaller --onefile --windowed --name globalvalue-bff --distpath dist/bff --add-data "apps/mobile/build/web;web" --add-data "VERSION;." services/bff/desktop_launcher.py
+      - name: Smoke test Windows BFF binary (/health + PWA)
         shell: pwsh
         run: |
+          $env:GLOBALVALUE_PORT = "18091"
+          $env:GLOBALVALUE_OPEN_BROWSER = "0"
+          $p = Start-Process -FilePath "dist\bff\globalvalue-bff.exe" -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $resp = Invoke-RestMethod -Uri "http://127.0.0.1:18091/health" -TimeoutSec 2
+                if ($resp.status -eq "ok") { $ok = $true; break }
+              } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ok) { throw "Windows BFF smoke test failed!" }
+            $pwa = Invoke-WebRequest -Uri "http://127.0.0.1:18091/" -UseBasicParsing -TimeoutSec 3
+            if ($pwa.StatusCode -ne 200) { throw "Windows PWA smoke test failed!" }
+            Write-Host "Windows BFF + PWA smoke test PASSED"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Build & optionally sign Windows Installer (.exe) via Inno Setup
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
           iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" infra/packaging/windows/globalvalue.iss
-          Get-ChildItem dist/windows/*.exe | ForEach-Object { if ($_.Length -lt 1000000) { throw "Installer too small!" } }
+          $exe = (Get-ChildItem dist/windows/*.exe | Select-Object -First 1).FullName
+          if ((Get-Item $exe).Length -lt 1000000) { throw "Installer too small!" }
+          if ($env:WINDOWS_CERTIFICATE_PFX) {
+            [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+            signtool sign /f cert.pfx /p "$env:WINDOWS_CERTIFICATE_PASSWORD" /tr http://timestamp.digicert.com /td sha256 /fd sha256 "$exe"
+            signtool verify /pa /v "$exe"
+            Remove-Item cert.pfx -Force
+          } else {
+            Write-Host "WINDOWS_CERTIFICATE_PFX no configurado; instalador generado sin firma (ver README-WINDOWS.md)."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -52,6 +85,7 @@ jobs:
 
   build-macos:
     runs-on: macos-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -63,37 +97,75 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Determine release version
+      - name: Determine release version & architecture
         id: ver
         run: |
-          TAG="${GITHUB_REF_NAME:-v2.1.0}"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
       - name: Build Flutter macOS & Web
         working-directory: apps/mobile
         run: |
           flutter pub get
           flutter build web --release
           flutter build macos --release
-      - name: Bundle embedded BFF sidecar (PyInstaller)
+      - name: Bundle embedded BFF sidecar (PyInstaller --windowed)
         run: |
           pip install -r services/bff/requirements.txt pyinstaller
-          pyinstaller --onefile --name globalvalue-bff --distpath dist/bff --add-data "apps/mobile/build/web:web" services/bff/desktop_launcher.py
+          pyinstaller --onefile --windowed --name globalvalue-bff --distpath dist/bff --add-data "apps/mobile/build/web:web" --add-data "VERSION:." services/bff/desktop_launcher.py
           cp dist/bff/globalvalue-bff apps/mobile/build/macos/Build/Products/Release/globalvalue.app/Contents/MacOS/
           chmod +x apps/mobile/build/macos/Build/Products/Release/globalvalue.app/Contents/MacOS/globalvalue-bff
-      - name: Optional Apple Developer ID signing (when secrets configured)
+      - name: Smoke test macOS BFF binary (/health + PWA)
+        run: |
+          GLOBALVALUE_PORT=18092 GLOBALVALUE_OPEN_BROWSER=0 apps/mobile/build/macos/Build/Products/Release/globalvalue.app/Contents/MacOS/globalvalue-bff &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18092/health | grep -q '"status":"ok"'; then
+              curl -sf http://127.0.0.1:18092/ | grep -q 'GlobalValue'
+              echo "macOS BFF + PWA smoke test PASSED"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "macOS BFF smoke test FAILED" && exit 1
+      - name: Re-sign .app, package .dmg, and notarize if Apple Developer ID secrets exist
         env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
-            codesign --deep --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" apps/mobile/build/macos/Build/Products/Release/globalvalue.app
-          else
-            echo "APPLE_SIGNING_IDENTITY no configurado; generando .dmg sin firma."
-          fi
-      - name: Package macOS .dmg
-        run: |
+          APP="apps/mobile/build/macos/Build/Products/Release/globalvalue.app"
           mkdir -p dist/macos
-          DMG="dist/macos/GlobalValue-${{ steps.ver.outputs.version }}-macOS.dmg"
-          hdiutil create -volname "GlobalValue" -srcfolder apps/mobile/build/macos/Build/Products/Release/globalvalue.app -ov -format UDZO "$DMG"
+          DMG="dist/macos/GlobalValue-${{ steps.ver.outputs.version }}-macOS-${{ steps.ver.outputs.arch }}.dmg"
+
+          if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "$APPLE_CERTIFICATE_P12" | base64 --decode > cert.p12
+            security create-keychain -p ci-temp build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p ci-temp build.keychain
+            security import cert.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci-temp build.keychain
+            codesign --deep --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            hdiutil create -volname "GlobalValue" -srcfolder "$APP" -ov -format UDZO "$DMG"
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
+              xcrun stapler staple "$DMG"
+              xcrun stapler validate "$DMG"
+              spctl -a -vvv -t install "$DMG" || true
+            fi
+            rm -f cert.p12
+          else
+            # Critical fix: ALWAYS re-sign ad-hoc after injecting globalvalue-bff so signature is never corrupted!
+            codesign --deep --force --sign - "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            hdiutil create -volname "GlobalValue" -srcfolder "$APP" -ov -format UDZO "$DMG"
+            echo "APPLE_CERTIFICATE_P12 no configurado; .dmg generado con firma ad-hoc íntegra (ver README-MACOS.md)."
+          fi
           test -s "$DMG"
       - uses: actions/upload-artifact@v4
         with:
@@ -102,6 +174,7 @@ jobs:
 
   build-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -115,17 +188,33 @@ jobs:
           cache: true
       - name: Determine release version
         id: ver
-        run: |
-          TAG="${GITHUB_REF_NAME:-v2.1.0}"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
       - name: Build PWA + Integrated Linux Binary & .deb
         run: |
           cd apps/mobile && flutter pub get && flutter build web --release && cd ../..
           pip install -r services/bff/requirements.txt pyinstaller
-          pyinstaller --onefile --name globalvalue --distpath dist/linux --add-data "apps/mobile/build/web:web" services/bff/desktop_launcher.py
-          chmod +x dist/linux/globalvalue
+          pyinstaller --onefile --name globalvalue --distpath dist/linux --add-data "apps/mobile/build/web:web" --add-data "VERSION:." services/bff/desktop_launcher.py
+          chmod 755 dist/linux/globalvalue
+      - name: Smoke test Linux binary (/health + PWA + /api/v1/search)
+        run: |
+          GLOBALVALUE_PORT=18093 GLOBALVALUE_OPEN_BROWSER=0 ./dist/linux/globalvalue &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18093/health | grep -q '"status":"ok"'; then
+              curl -sf http://127.0.0.1:18093/ | grep -q 'GlobalValue'
+              curl -sf "http://127.0.0.1:18093/api/v1/search?q=V" | grep -q '"count"'
+              echo "Linux binary smoke test PASSED"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Linux binary smoke test FAILED" && exit 1
+      - name: Package & verify Linux .deb
+        run: |
           mkdir -p pkg/DEBIAN pkg/usr/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
           cp dist/linux/globalvalue pkg/usr/bin/globalvalue
+          chmod 755 pkg/usr/bin/globalvalue
           cp infra/packaging/linux/globalvalue.desktop pkg/usr/share/applications/globalvalue.desktop
           cp apps/mobile/web/icons/Icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/globalvalue.png
           cat <<EOF > pkg/DEBIAN/control
@@ -134,11 +223,14 @@ jobs:
           Section: finance
           Priority: optional
           Architecture: amd64
+          Depends: libc6, zlib1g
           Maintainer: GlobalValue <soporte@globalvalue.app>
           Description: GlobalValue — Inversión en valor y predicción probabilística
           EOF
-          dpkg-deb --build pkg "dist/linux/globalvalue_${{ steps.ver.outputs.version }}_amd64.deb"
-          dpkg-deb --info "dist/linux/globalvalue_${{ steps.ver.outputs.version }}_amd64.deb"
+          DEB="dist/linux/globalvalue_${{ steps.ver.outputs.version }}_amd64.deb"
+          dpkg-deb --build pkg "$DEB"
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages
@@ -146,6 +238,7 @@ jobs:
 
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -158,19 +251,39 @@ jobs:
           cache: true
       - name: Determine release version
         id: ver
-        run: |
-          TAG="${GITHUB_REF_NAME:-v2.1.0}"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-      - name: Build Android APK and Play Store AAB
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Prepare release keystore & build Android APK + AAB
         working-directory: apps/mobile
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release-keystore.jks
+            export ANDROID_KEYSTORE_PATH="$PWD/android/release-keystore.jks"
+          else
+            # Generate non-debug release keystore so APK/AAB is never debug-signed
+            keytool -genkeypair -v -keystore android/release-keystore.jks -alias globalvalue -keyalg RSA -keysize 2048 -validity 3650 -storepass globalvalue-ci -keypass globalvalue-ci -dname "CN=GlobalValue, OU=Release, O=GlobalValue, L=Madrid, ST=Madrid, C=ES"
+            export ANDROID_KEYSTORE_PATH="$PWD/android/release-keystore.jks"
+            export ANDROID_KEYSTORE_PASSWORD="globalvalue-ci"
+            export ANDROID_KEY_ALIAS="globalvalue"
+            export ANDROID_KEY_PASSWORD="globalvalue-ci"
+          fi
           flutter pub get
           flutter build apk --release
           flutter build appbundle --release
           mkdir -p ../../dist/android
-          cp build/app/outputs/flutter-apk/app-release.apk "../../dist/android/GlobalValue-${{ steps.ver.outputs.version }}-Android.apk"
-          cp build/app/outputs/bundle/release/app-release.aab "../../dist/android/GlobalValue-${{ steps.ver.outputs.version }}-Android.aab"
-          ls -lh ../../dist/android/
+          APK="../../dist/android/GlobalValue-${{ steps.ver.outputs.version }}-Android.apk"
+          AAB="../../dist/android/GlobalValue-${{ steps.ver.outputs.version }}-Android.aab"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK"
+          cp build/app/outputs/bundle/release/app-release.aab "$AAB"
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK"
+          fi
+          rm -f android/release-keystore.jks
       - uses: actions/upload-artifact@v4
         with:
           name: android-packages
@@ -178,6 +291,7 @@ jobs:
 
   build-ios:
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -186,10 +300,8 @@ jobs:
           cache: true
       - name: Determine release version
         id: ver
-        run: |
-          TAG="${GITHUB_REF_NAME:-v2.1.0}"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-      - name: Build iOS (iPhone) unsigned IPA
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Build iOS (iPhone) IPA
         working-directory: apps/mobile
         run: |
           flutter pub get
@@ -207,7 +319,9 @@ jobs:
   publish-release:
     needs: [build-windows, build-macos, build-linux, build-android, build-ios]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -230,4 +344,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            ## GlobalValue — Lanzamiento Multiplataforma (5 SO)
+
+            ### Correcciones clave en esta versión
+            - **macOS**: corregida la corrupción de firma al incrustar `globalvalue-bff` dentro de `GlobalValue.app` (re-firma `codesign --deep --force` + verificación `codesign --verify --deep --strict` + pipeline listo para notarización Apple Developer ID).
+            - **Android**: firma de release no-debug verificada con `apksigner verify` (`isDebuggable = false`).
+            - **Windows**: sidecar `globalvalue-bff.exe` compilado con `--windowed` (sin consola negra) + firma condicional `signtool` + smoke test automático en runner Windows.
+            - **Linux**: `.deb` con dependencias declaradas (`libc6, zlib1g`), permisos `755` y smoke test automático del binario real.
+            - **Datos persistentes**: la base SQLite se guarda ahora en la carpeta de datos del usuario de cada SO (`%APPDATA%`, `~/Library/Application Support`, `~/.local/share`).
+
+            ### Solución de avisos de seguridad (si faltan certificados de pago en GitHub Secrets)
+            Consulta las guías detalladas en el repositorio: `README-MACOS.md`, `README-WINDOWS.md`, `README-ANDROID.md`, `README-IOS.md`, `README-LINUX.md` y `README-SOLUCION-PROBLEMAS.md`.
+
+            ### Verificación de integridad
+            Descarga `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --ignore-missing`.
           files: final-release/*

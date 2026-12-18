@@ -349,3 +349,31 @@ def test_mobile_android_and_ios_manifests() -> None:
     assert "<string>GlobalValue</string>" in ios_plist
     assert "NSFaceIDUsageDescription" in ios_plist
     assert "ITSAppUsesNonExemptEncryption" in ios_plist
+
+
+def test_v211_version_scripts_and_os_guides() -> None:
+    from pathlib import Path
+    from services.bff.app.version import APP_VERSION, get_user_data_dir
+
+    root = Path(__file__).resolve().parents[1]
+    assert APP_VERSION == (root / "VERSION").read_text(encoding="utf-8").strip()
+    assert get_user_data_dir().is_dir()
+
+    for rel in (
+        "scripts/build-macos.sh",
+        "scripts/build-windows.ps1",
+        "scripts/build-linux.sh",
+        "scripts/build-android.sh",
+        "scripts/build-ios.sh",
+        "README-MACOS.md",
+        "README-WINDOWS.md",
+        "README-ANDROID.md",
+        "README-IOS.md",
+        "README-LINUX.md",
+        "README-SOLUCION-PROBLEMAS.md",
+    ):
+        assert (root / rel).is_file(), f"Missing expected file: {rel}"
+
+    gradle = (root / "apps/mobile/android/app/build.gradle.kts").read_text(encoding="utf-8")
+    assert 'create("release")' in gradle
+    assert "isDebuggable = false" in gradle

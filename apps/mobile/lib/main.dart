@@ -10,7 +10,7 @@ import 'data/bff_client.dart';
 import 'data/local/drift_schema.dart';
 import 'services/desktop_bff_manager.dart';
 
-const String kAppVersion = '2.1.0';
+const String kAppVersion = '2.1.1';
 
 final bffClientProvider = Provider<GlobalValueBffClient>((ref) => GlobalValueBffClient());
 final selectedTickerProvider = StateProvider<String>((ref) => 'V');
