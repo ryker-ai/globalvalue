@@ -335,3 +335,17 @@ def test_bloque2_and_bloque4_gdpr_consent_user_guide_and_packaging() -> None:
     assert (root / "infra/packaging/windows/globalvalue.iss").is_file()
     assert (root / "infra/packaging/linux/globalvalue.desktop").is_file()
     assert (root / ".github/workflows/release-desktop.yml").is_file()
+
+
+def test_mobile_android_and_ios_manifests() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    android_manifest = (root / "apps/mobile/android/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+    assert "android.permission.INTERNET" in android_manifest
+    assert 'android:label="GlobalValue"' in android_manifest
+
+    ios_plist = (root / "apps/mobile/ios/Runner/Info.plist").read_text(encoding="utf-8")
+    assert "<string>GlobalValue</string>" in ios_plist
+    assert "NSFaceIDUsageDescription" in ios_plist
+    assert "ITSAppUsesNonExemptEncryption" in ios_plist

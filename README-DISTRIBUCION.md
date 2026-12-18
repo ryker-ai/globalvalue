@@ -1,72 +1,75 @@
-# Guía de Distribución e Instalación — GlobalValue
+# Guía de Distribución e Instalación — GlobalValue (5 Plataformas)
 
-Esta guía explica cómo descargar, instalar y verificar **GlobalValue** en **Windows**, **macOS**, **Linux** y como **PWA** en cualquier navegador.
+Esta guía explica cómo descargar, instalar y verificar **GlobalValue** en **Windows**, **macOS**, **Linux**, **Android**, **iOS (iPhone)** y **Web/PWA**.
 
 ---
 
 ## 1. Descarga de instaladores oficiales
 
-Descarga el instalador correspondiente a tu sistema operativo desde la última versión publicada en:
+Descarga el paquete correspondiente desde la última versión publicada en:
 - **GitHub Releases**: `https://github.com/ryker-ai/globalvalue/releases`
 
 Cada lanzamiento incluye:
-- `GlobalValue-Setup-<version>-x64.exe` (Windows 10/11 64 bits)
-- `GlobalValue-<version>-macOS.dmg` (macOS 12+ Apple Silicon / Intel)
-- `globalvalue_<version>_amd64.deb` y binario autónomo `globalvalue` (Linux x86_64)
-- `SHA256SUMS.txt` (firmas criptográficas de verificación de integridad)
+- **Windows**: `GlobalValue-Setup-<version>-x64.exe`
+- **macOS**: `GlobalValue-<version>-macOS.dmg`
+- **Linux**: `globalvalue_<version>_amd64.deb` y binario autónomo `globalvalue`
+- **Android**: `GlobalValue-<version>-Android.apk` (instalación directa) y `GlobalValue-<version>-Android.aab` (Google Play)
+- **iOS (iPhone)**: `GlobalValue-<version>-iOS-unsigned.ipa` (listo para firmar vía Xcode / TestFlight / AltStore / Sideloadly)
+- **Integridad**: `SHA256SUMS.txt`
 
 ---
 
 ## 2. Requisitos mínimos
 
-| Sistema | Requisitos mínimos |
+| Plataforma | Requisitos mínimos |
 |---|---|
 | **Windows** | Windows 10/11 (64 bits), 4 GB RAM, 250 MB de disco |
 | **macOS** | macOS 12 Monterey o superior, 4 GB RAM, 250 MB de disco |
 | **Linux** | Ubuntu 22.04+ / Debian 12+ / Fedora 39+ (64 bits), 4 GB RAM, 250 MB de disco |
-| **Web / PWA** | Chrome, Edge, Safari o Firefox actualizado (funciona sin conexión tras la primera visita) |
-
-No es necesario instalar Python, Node.js ni bases de datos externas: el ejecutable incluye el cliente y el motor local (BFF) integrados.
+| **Android** | Android 8.0 (API 26) o superior, 100 MB libres |
+| **iOS (iPhone)** | iOS 13.0 o superior, 100 MB libres |
+| **Web / PWA** | Chrome, Safari, Edge o Firefox actualizado (funciona sin conexión tras la primera visita) |
 
 ---
 
 ## 3. Instalación paso a paso
 
 ### Windows (`.exe`)
-1. Descarga `GlobalValue-Setup-<version>-x64.exe`.
-2. Haz doble clic y sigue el asistente (crea acceso directo y desinstalador en *Configuración → Aplicaciones*).
-3. Abre **GlobalValue** desde el menú Inicio.
+1. Descarga `GlobalValue-Setup-<version>-x64.exe` y sigue el asistente (crea acceso directo, menú Inicio y desinstalador).
+2. Al abrir **GlobalValue**, el motor local integrado arranca automáticamente en `127.0.0.1:18080`.
 
 ### macOS (`.dmg`)
-1. Descarga `GlobalValue-<version>-macOS.dmg` y ábrelo.
-2. Arrastra **GlobalValue.app** a la carpeta **Aplicaciones**.
-3. **Nota de firma Apple [pendiente de certificado Developer ID]**: si el `.dmg` se compila sin certificado Apple Developer ID configurado en GitHub Secrets (`APPLE_ID`, `APPLE_TEAM_ID`, `SIGNING_KEY`), la primera vez haz clic derecho → *Abrir* (o autorízalo en *Ajustes del Sistema → Privacidad y Seguridad*). Para activar firma y notarización automática, configura los secretos en GitHub Actions según [infra/conveyor/conveyor.conf](infra/conveyor/conveyor.conf).
+1. Abre `GlobalValue-<version>-macOS.dmg` y arrastra **GlobalValue.app** a **Aplicaciones**.
+2. **Firma Apple [pendiente de certificado Developer ID]**: si el `.dmg` se generó sin `APPLE_SIGNING_IDENTITY` en GitHub Secrets, la primera vez haz clic derecho → *Abrir*.
 
 ### Linux (`.deb` o binario)
 ```bash
-sudo apt install ./globalvalue_2.0.0_amd64.deb
+sudo apt install ./globalvalue_<version>_amd64.deb
 ```
-Esto instala el ejecutable en `/usr/bin/globalvalue`, el icono oficial y la entrada en el menú de aplicaciones (*Finanzas → GlobalValue*).
+
+### Android (`.apk` / `.aab`)
+- **Instalación directa en tu móvil**: descarga `GlobalValue-<version>-Android.apk`, ábrelo y permite *Instalar aplicaciones de origen desconocido* si Android lo solicita.
+- **Publicación en Google Play Store**: sube `GlobalValue-<version>-Android.aab` a Google Play Console (firmado con tu Upload Keystore).
+
+### iOS / iPhone (`.ipa`)
+- **Sin cuenta Apple Developer de pago (pruebas en tu iPhone)**: descarga `GlobalValue-<version>-iOS-unsigned.ipa` e instálalo firmándolo con tu Apple ID gratuito mediante **AltStore**, **Sideloadly** o **Xcode** (*Window → Devices and Simulators*).
+- **Con cuenta Apple Developer (TestFlight / App Store)**: configura el certificado *Apple Distribution* y el *Provisioning Profile* en Xcode o en GitHub Secrets para firmar y subir el `.ipa` a App Store Connect.
+- **Alternativa inmediata sin firma en iPhone**: abre la PWA en Safari y pulsa **Compartir → Añadir a pantalla de inicio**.
 
 ---
 
 ## 4. Verificación de integridad (SHA-256)
 
-Descarga `SHA256SUMS.txt` junto al instalador y ejecuta:
-
-- **Linux / macOS**:
-  ```bash
-  sha256sum -c SHA256SUMS.txt --ignore-missing
-  ```
-- **Windows (PowerShell)**:
-  ```powershell
-  Get-FileHash .\GlobalValue-Setup-2.0.0-x64.exe -Algorithm SHA256
-  ```
-Compara el hash resultante con la línea correspondiente de `SHA256SUMS.txt`. Deben coincidir exactamente.
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+En Windows PowerShell:
+```powershell
+Get-FileHash .\GlobalValue-Setup-2.1.0-x64.exe -Algorithm SHA256
+```
 
 ---
 
-## 5. Actualizaciones y reporte de incidencias
+## 5. Reporte de incidencias
 
-- **Actualizaciones**: las versiones de escritorio comprueban nuevas releases automáticamente (Sparkle en macOS / WinSparkle en Windows) y la PWA se actualiza en segundo plano mediante Service Worker.
-- **Incidencias y sugerencias**: abre un issue en `https://github.com/ryker-ai/globalvalue/issues` indicando sistema operativo, versión de GlobalValue y pasos para reproducir el problema.
+Abre un issue en `https://github.com/ryker-ai/globalvalue/issues` indicando plataforma, versión de GlobalValue y pasos para reproducir el problema.

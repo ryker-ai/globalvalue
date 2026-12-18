@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [2.1.0] - 2026-12-18
+### Añadido
+- **Android (`.apk` + `.aab`)**: configurados permisos `INTERNET` y `ACCESS_NETWORK_STATE`, nombre oficial `GlobalValue` y generación automática en GitHub Releases (`GlobalValue-2.1.0-Android.apk` instalable directo y `.aab` para Google Play).
+- **iOS / iPhone (`.ipa`)**: configurados `CFBundleDisplayName=GlobalValue`, `NSFaceIDUsageDescription`, `ITSAppUsesNonExemptEncryption=false` y generación automática de `GlobalValue-2.1.0-iOS-unsigned.ipa` en GitHub Releases.
+- **Verificación de las 5 plataformas**: `release-desktop.yml` ahora verifica `.exe`, `.dmg`, `.deb`, `.apk`, `.aab` y `.ipa` + `SHA256SUMS.txt` antes de publicar cada Release.
+
 ## [2.0.1] - 2026-12-18
 ### Corregido
 - **CI/CD**: corregida expresión inválida de `secrets` en `.github/workflows/ci-cd.yml` y añadido caché de dependencias `pip`.
