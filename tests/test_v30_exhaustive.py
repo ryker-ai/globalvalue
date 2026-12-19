@@ -130,13 +130,13 @@ def test_bloque3_4_6_analysis_pro_investor_and_10_suggestions() -> None:
 
 def test_bloque5_mandatory_github_updater_and_sha256_verification(tmp_path: Path) -> None:
     # Simulated newer release forces mandatory update
-    upd = client.get("/api/v1/updater/check?platform=darwin&simulate_latest=3.5.0").json()
+    upd = client.get("/api/v1/updater/check?platform=darwin&simulate_latest=99.0.0").json()
     assert upd["status"] == "update_required"
     assert upd["mandatory"] is True
     assert upd["grace_days"] == 3
     assert "SHA256SUMS.txt" in upd["checksums_url"]
 
-    # Simulated current release is up to date
+    # Simulated current/older release is up to date
     same = client.get("/api/v1/updater/check?platform=win32&simulate_latest=3.0.0").json()
     assert same["status"] == "up_to_date"
     assert same["mandatory"] is False

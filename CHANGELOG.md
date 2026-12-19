@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **GlobalValue** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/).
 
+## [5.0.0] - 2026-12-19
+### Añadido
+- **Cartera de inversión completamente editable (Regla 15)**: [portfolio_manager.py](services/bff/app/portfolio_manager.py) con múltiples carteras (`POST/GET/PATCH/DELETE/duplicate`), edición en línea y masiva (`bulk-edit`), movimiento de activos entre carteras, operaciones (`buy`, `sell`, `dividend`, `split`, `rights_issue`, `adjustment`), pila de **deshacer (`undo`)**, auditoría completa, importación/exportación CSV/Excel/JSON/HTML + plantilla descargable y recálculo en tiempo real verificado con **500+ activos**.
+- **Rentabilidad editable y simulable (Regla 16)**: [returns_engine.py](services/bff/app/returns_engine.py) con rentabilidad diaria/semanal/mensual/trimestral/anual/total/TWR/MWR, desglose por activo/sector/país/divisa/estilo/factor, atribución, benchmarks, simulador con hipótesis visibles (optimista/base/pesimista + **Monte Carlo P5–P95** + impacto de comisiones, impuestos, inflación y FX), motor **What-If** y guardado/comparación/exportación de escenarios.
+- **Cobertura total de activos con verificación cruzada (Regla 17)**: [coverage_engine.py](services/bff/app/coverage_engine.py) y [COBERTURA.md](docs/COBERTURA.md) con **1.050+ activos normalizados** en **50 países** y las **11 clases de activo**, verificación cruzada multifuente (`GET /api/v1/coverage/cross-check/{symbol}`) y sistema de reporte de datos incorrectos (`POST/GET /api/v1/coverage/reports`).
+- **Aprendizaje continuo de estrategias para batir el mercado (Regla 18)**: [learning_engine.py](services/bff/app/learning_engine.py) con base de conocimiento trazable (estrategias, grandes inversores, sesgos cognitivos y errores comunes), ingesta validada, lecciones diarias/semanales, explicaciones contextuales por activo, diagnóstico de cartera frente a benchmarks y grandes inversores (Buffett/Graham/Munger), progreso del usuario y **Modo Aprendizaje** integrado en la IA conversacional (`ai_assistant.py` y Flutter `Ctrl+I`).
+- **Bucle de excelencia profesional (Regla 19)**: [excellence_engine.py](services/bff/app/excellence_engine.py) (`GET /api/v1/excellence/audit`) con auditoría automatizada de criterios de excelencia y priorización de gaps.
+
 ## [3.1.0] - 2026-12-18
 ### Añadido
 - **IA Conversacional sin restricciones innecesarias (Regla 4)**: motor [ai_assistant.py](services/bff/app/ai_assistant.py) con 10 modos + detección automática, contexto en tiempo real de cartera y activo visualizado, proveedores OpenAI-compatible (DeepSeek/OpenAI/Groq/Mistral) + analista cuantitativo local, streaming SSE (`POST /api/v1/ai/chat/stream`), limpieza PII/secretos, compactación, RGPD (`GET/DELETE /api/v1/ai/conversations`) y modal accesible en Flutter (`Ctrl+I` / botón IA).

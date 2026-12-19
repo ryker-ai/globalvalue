@@ -41,6 +41,7 @@ AI_MODES: list[str] = [
     "desviaciones",
     "libre",
     "explicacion",
+    "aprendizaje",
 ]
 
 _PII_PATTERNS = [
@@ -62,6 +63,8 @@ def detect_ai_mode(question: str, requested_mode: str = "auto", viewed_symbol: O
     if requested_mode and requested_mode != "auto" and requested_mode in AI_MODES:
         return requested_mode
     q = question.lower()
+    if any(w in q for w in ("aprender", "aprendizaje", "estrategia", "batir el mercado", "buffett", "graham", "munger", "value trap", "sesgo")):
+        return "aprendizaje"
     if any(w in q for w in ("desviacion", "desviación", "rebalance", "concentracion", "concentración")):
         return "desviaciones"
     if any(w in q for w in ("cartera", "portfolio", "posiciones", "mis acciones", "vendo", "compro")):
@@ -238,6 +241,18 @@ def _local_quantitative_analyst(question: str, mode: str, ctx: dict[str, Any]) -
             "- **WACC**: coste medio ponderado del capital; subir el WACC exige mayor rentabilidad y reduce el valor presente estimado."
         )
         follow_ups = ["¿Cómo se valora un ETF frente a una acción individual?"]
+    elif mode == "aprendizaje":
+        answer = (
+            "**Modo Aprendizaje — Estrategias probadas para batir el mercado (R18)**:\n"
+            "- **Calidad + Margen de Seguridad (Buffett/Graham)**: evidencia AQR ('Buffett's Alpha', 2018) y Fama-French muestra que combinar ROIC > 15%, baja deuda y disciplina de precio mejora el Sharpe a plazos > 10 años.\n"
+            "- **Evitar errores costosos**: las *Value Traps* (P/E bajo con FCF cayendo) y el *churning* (rotación excesiva, Barber & Odean 2000) son las principales causas de quedar por debajo del índice.\n"
+            "- **Aplicación a tu cartera**: revisa en la pestaña *Aprende* el diagnóstico de sesgos y la comparativa frente a S&P 500, Buffett y Graham."
+        )
+        follow_ups = [
+            "¿Qué cambiaría Warren Buffett o Benjamin Graham en mi cartera actual?",
+            "Explícame cómo detectar una trampa de valor (Value Trap) antes de comprar.",
+            "¿Qué estrategia habría funcionado mejor en mi cartera: Quality, Dividend Growers o MSCI World?",
+        ]
     else:
         top_assets = query_catalog(sort_by="quality_score")[:3]
         names = ", ".join(f"{a['ticker']} ({a['quality_score']}/100)" for a in top_assets)
